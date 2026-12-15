@@ -7,8 +7,8 @@ function boot(pathname, saved = {}) {
   const controls = Object.fromEntries(['start', 'pause', 'stop', 'status'].map(id => [id, {}]));
   const writes = [];
   const storage = { getItem: key => saved[key] || null, setItem: (key, value) => { saved[key] = value; writes.push([key, value]); }, removeItem: key => { delete saved[key]; } };
-  const host = { style: {}, attachShadow: () => ({ querySelector: selector => controls[selector.slice(1)] }), remove() {} };
-  const context = { location: { pathname }, document: { getElementById: () => null, createElement: () => host, documentElement: { append() {} }, querySelectorAll: () => [], querySelector: () => null, body: { innerText: '' } }, localStorage: storage, sessionStorage: storage, setInterval: () => 1, clearInterval() {}, Date, getComputedStyle: () => ({ visibility: 'visible' }) };
+  const host = { style: {}, attachShadow: () => ({ querySelector: selector => (controls[selector.slice(1)] ||= {textContent:''}) }), remove() {} };
+  const context = { chrome:{runtime:{ sendMessage: async()=>({}) }}, location: { pathname }, document: { getElementById: () => null, createElement: () => host, documentElement: { append() {} }, querySelectorAll: () => [], querySelector: () => null, body: { innerText: '' } }, localStorage: storage, sessionStorage: storage, setInterval: () => 1, clearInterval() {}, Date, getComputedStyle: () => ({ visibility: 'visible' }) };
   vm.runInNewContext(source, context);
   return { controls, writes, saved };
 }
@@ -16,7 +16,7 @@ test('different courses start inactive and keep separate enabled state', () => {
   const a = boot('/learnPage/101/202/303');
   assert.match(a.controls.status.textContent, /尚未开始/);
   a.controls.start.onclick();
-  assert.equal(a.saved['course-helper:101:enabled'], 'yes');
+  assert.equal(a.saved['study-v2:101:303:enabled'], 'yes');
   assert.match(boot('/learnPage/404/202/303', a.saved).controls.status.textContent, /尚未开始/);
   assert.match(boot('/learnPage/101/202/303', a.saved).controls.status.textContent, /等待/);
   a.controls.pause.onclick();
@@ -41,3 +41,4 @@ test('catalog derives course and class IDs and waits for stable directory', () =
   context.visit();
   assert.deepEqual(clicks, [1]);
 });
+

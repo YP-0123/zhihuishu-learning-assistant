@@ -1,0 +1,41 @@
+'use strict';
+importScripts('questions.js');
+const db=new Promise((ok,fail)=>{
+ const r=indexedDB.open('study-local',1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore('bank',{keyPath:'id'});r.result.createObjectStore('courses')};
+ r.onsuccess=()=>ok(r.result);r.onerror=()=>fail(r.error);
+});
+async function tx(store,mode,fn){
+ const d=await db;
+ return new Promise((res,rej)=>{
+  const t=d.transaction(store,mode),s=t.objectStore(store);let value;
+  t.oncomplete=()=>res(value);t.onabort=()=>rej(t.error||Error('写入失败'));
+  fn(s,r=>{value=r});
+ });
+}
+function read(store,key){return tx(store,'readonly',(s,set)=>{const r=key?s.get(key):s.getAll();r.onsuccess=()=>set(r.result)})}
+function save(q){return tx('bank','readwrite',(s,set)=>{
+ const r=s.get(QBank.key(q));r.onsuccess=()=>{s.put(QBank.merge(r.result,q));const c=s.count();c.onsuccess=()=>set(c.result)};
+})}
+function openBank(){return chrome.tabs.create({url:chrome.runtime.getURL('bank.html')}).then(()=>true)}
+chrome.action.onClicked.addListener(openBank);
+async function handle(m,s){
+ const u=new URL(s.url),self=u.protocol==='chrome-extension:'&&u.host===chrome.runtime.id;
+ const course=u.host==='ai-smart-course-student-pro.zhihuishu.com';
+ const practice=u.host==='studentexamcomh5.zhihuishu.com'&&u.pathname.startsWith('/studentReviewTestOrExam/');
+ if(!self&&!course&&!practice)throw Error('页面不支持');
+ if(m.op==='open')return openBank();
+ if(m.op==='restore'&&self){
+   const q=m.q;q.id=QBank.key(q);
+   return tx('bank','readwrite',(s,set)=>{const r=s.get(q.id);r.onsuccess=()=>{if(!r.result)s.add(q);set(!r.result)}});
+ }
+ if(m.op==='all'&&self)return read('bank');
+ if(m.op==='names'&&self)return read('courses');
+ if(m.op==='course'&&course&&m.name&&m.course)return tx('courses','readwrite',s=>s.put({id:m.course,name:m.name},m.course));
+ if(m.op==='save'&&practice)return save(m.q);
+ if(m.op==='summary'&&(course||practice))return tx('bank','readonly',(s,set)=>{
+   const r=s.openCursor();let count=0,topics=new Set();r.onsuccess=()=>{const c=r.result;if(!c)return set({count,topics:topics.size});if(c.value.course===m.course){count++;c.value.topics.forEach(t=>topics.add(t))}c.continue()};
+ });
+ throw Error('未知操作');
+}
+chrome.runtime.onMessage.addListener((m,s,reply)=>{handle(m,s).then(value=>reply({value}),e=>reply({error:String(e)}));return true});

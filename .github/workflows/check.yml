@@ -11,7 +11,7 @@ jobs:
         with:
           node-version: '24'
       - run: node --check extension/helper.js
-      - run: node --test tests/*.test.cjs
+      - run: node --test tests/*.test.cjs extension/verify.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: zhihuishu-course-helper
@@ -19,3 +19,4 @@ jobs:
             extension/
             README.md
             LICENSE
+

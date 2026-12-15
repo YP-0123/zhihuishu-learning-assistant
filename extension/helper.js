@@ -7,13 +7,13 @@
   const CATALOG = '/singleCourse/knowledgeStudy/' + COURSE_ID + '/' + route[2];
   let catalogSignature = '';
   let catalogStableSince = 0;
-  const DESIRED_RATE = 1.5;
+  let DESIRED_RATE = 1.5;
   if (!location.pathname.startsWith(COURSE) && location.pathname !== CATALOG) return;
-  if (document.getElementById('local-course-continuation')) return;
-  const KEY = 'course-helper:' + COURSE_ID + ':enabled';
-  const RECHECK_KEY = 'course-helper:' + COURSE_ID + ':end-recheck';
-  const RETRY_KEY = 'course-helper:' + COURSE_ID + ':normal-replay';
-  const VERIFIED_KEY = 'course-helper:' + COURSE_ID + ':verified-points';
+  if (document.getElementById('study-review-v2')) return;
+  const KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':enabled';
+  const RECHECK_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':end-recheck';
+  const RETRY_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':normal-replay';
+  const VERIFIED_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':verified-points';
   let verifiedPoints = new Set();
   try { verifiedPoints = new Set(JSON.parse(sessionStorage.getItem(VERIFIED_KEY) || '[]')); } catch (_) {}
   let retry = null;
@@ -29,30 +29,38 @@
     try { sessionStorage.removeItem(RECHECK_KEY); } catch (_) {}
   }
   const host = document.createElement('div');
-  host.id = 'local-course-continuation';
-  host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647';
-  const ui = host.attachShadow({ mode: 'open' });
-  ui.innerHTML = `<style>:host{font:14px/1.5 system-ui;color:#172438}section{width:300px;background:white;border:2px solid #486cf5;border-radius:12px;padding:14px;box-shadow:0 4px 24px #0003}b{display:block}p{margin:8px 0;white-space:pre-wrap}button{padding:6px 12px;margin-right:7px;cursor:pointer}small{color:#546078}</style><section><b>课程连续学习助手</b><p id="status"></p><button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button><p><small>资源切换时保持 1.5 倍速，不修改完成记录。文档、答题、验证需本人处理。</small></p></section>`;
+  host.id = 'study-review-v2';
+  host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
+  const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
+  ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
+  <section><header>学习与复习 · 2.0 <button id="fold">收起</button></header><div>
+  <p id="progress"></p><small id="counts"></small><p id="status"></p>
+  <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
+  <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select>
+  <p><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
+  <label><input type="checkbox" id="auto">必学全部完成后打开「去提升」</label>
+  <details><summary>本次日志</summary><p id="logs"></p></details><small>暂停助手不暂停视频。练习由本人作答。</small></div></section>`;
   document.documentElement.append(host);
-  function readEnabled() {
-    try {
-      const persisted = localStorage.getItem(KEY) === 'yes';
-      const legacy = sessionStorage.getItem(KEY) === 'yes';
-      if (persisted || legacy) {
-        localStorage.setItem(KEY, 'yes');
-        return true;
-      }
-    } catch (_) {}
-    return false;
-  }
-  function writeEnabled(value) {
-    try {
-      if (value) localStorage.setItem(KEY, 'yes');
-      else localStorage.removeItem(KEY);
-      if (value) sessionStorage.setItem(KEY, 'yes');
-      else sessionStorage.removeItem(KEY);
-    } catch (_) {}
-  }
+  const settings='study-v2-ui';
+  let opt={};try{opt=JSON.parse(localStorage.getItem(settings)||'{}')}catch{}
+  const remember=()=>{try{localStorage.setItem(settings,JSON.stringify(opt))}catch{}};
+  const position=(x,y)=>{host.style.left=Math.max(0,Math.min(x,innerWidth-host.offsetWidth))+'px';host.style.top=Math.max(0,Math.min(y,innerHeight-host.offsetHeight))+'px';host.style.bottom='auto'};
+  if(opt.xy)position(...opt.xy);
+  let drag;
+  $('header').onpointerdown=e=>{if(e.target!==$('header'))return;drag=[e.clientX-host.offsetLeft,e.clientY-host.offsetTop];e.target.setPointerCapture(e.pointerId)};
+  $('header').onpointermove=e=>{if(drag)position(e.clientX-drag[0],e.clientY-drag[1])};
+  $('header').onpointerup=()=>{if(drag){drag=null;opt.xy=[host.offsetLeft,host.offsetTop];remember()}};
+  $('#fold').onclick=()=>{$('div').hidden=!$('div').hidden;$('#fold').textContent=$('div').hidden?'展开':'收起';if(opt.xy)position(...opt.xy)};
+  if([1,1.25,1.5].includes(opt.speed))DESIRED_RATE=opt.speed;
+  $('#speed').value=String(DESIRED_RATE);
+  $('#speed').onchange=()=>{opt.speed=DESIRED_RATE=Number($('#speed').value);remember()};
+  $('#auto').checked=!!opt.auto;
+  $('#auto').onchange=()=>{opt.auto=$('#auto').checked;remember()};
+  $('#bank').onclick=()=>chrome.runtime.sendMessage({op:'open'});
+  $('#catalog').onclick=()=>{pause('已暂停');location.assign(CATALOG)};
+  $('#review').onclick=()=>review();
+  function readEnabled(){try{return sessionStorage.getItem(KEY)==='yes'}catch{return false}}
+  function writeEnabled(v){try{if(v)sessionStorage.setItem(KEY,'yes');else sessionStorage.removeItem(KEY)}catch{}}
   let enabled = readEnabled();
   let awaitingDocument = '';
   let pending = null;
@@ -66,7 +74,11 @@
   let catalogPending = null;
   const bound = new WeakSet();
   const text = e => (e?.textContent || '').replace(/\s+/g, ' ').trim();
-  const status = s => { ui.querySelector('#status').textContent = s; };
+  const status=s=>{
+    if($('#status').textContent===s)return;
+    $('#status').textContent=s;
+    $('#logs').textContent=(new Date().toLocaleTimeString()+' '+s.replace(/\n/g,' ')+'\n'+$('#logs').textContent).split('\n').slice(0,12).join('\n');
+  };
   function pause(reason, documentKey = '') {
     enabled = false;
     awaitingDocument = documentKey;
@@ -94,7 +106,10 @@
     if (matched && (!marked || !matchesVideo(marked, video))) return matched;
     return marked || matched;
   };
-  const done = e => !!e?.querySelector('.finished-icon') && /已完成/.test(text(e));
+  const done=e=>{
+    const flag=text(e?.querySelector('.finished-icon'));
+    return !!e?.querySelector('.finished-icon')&&(/已完成/.test(text(e))||/^100(?:\.0+)?\s*%$/.test(flag));
+  };
   const pointId = () => location.pathname.startsWith(COURSE)
     ? location.pathname.slice(COURSE.length).split('/')[0] : '';
   const catalogCards = () => [...document.querySelectorAll('.item-content[knowledgeid]')];
@@ -122,13 +137,48 @@
     card.click();
     status('正在打开：' + pending.target);
   }
+  function review(){
+    const list=cards();
+    if(!list.length||!list.every(done))return pause('请先完成本知识点全部必学资源。');
+    const reason=guard();if(reason)return pause(reason);
+    const button=[...document.querySelectorAll('button')].find(b=>visible(b)&&text(b)==='去提升'&&!b.disabled);
+    if(!button)return pause('资源已完成，未找到可用的「去提升」，请在课程页检查。');
+    pause('已打开提升入口。请自行开始练习并作答。');
+    button.click();
+  }
   function nextPoint() {
-    const id = pointId();
-    if (!id) return pause('未识别当前知识点编号，已暂停。');
+    const id=pointId();
+    if(!id)return pause('请检查当前知识点。');
     verifiedPoints.add(id);
-    try { sessionStorage.setItem(VERIFIED_KEY, JSON.stringify([...verifiedPoints])); } catch (_) {}
-    status('本知识点必学资源已完成，正在核对课程总目录…');
-    location.assign(CATALOG);
+    try{sessionStorage.setItem(VERIFIED_KEY,JSON.stringify([...verifiedPoints]))}catch{}
+    if($('#auto').checked)return review();
+    pause('本知识点必学资源已完成。可点「去提升」练习，或返回总目录。');
+  }
+  let lastCourse='',sample=null,lastCount=0;
+  function update(){
+    const list=cards(),cat=catalogCards(),v=document.querySelector('#vjs_videoContStudy video');
+    const topic=text(document.querySelector('.section-item-collapse-info.active .title-text'));
+    const name=!lastCourse&&document.body.innerText.split('\n').find(x=>/20\d\d年.{0,12}学期$/.test(x.trim())&&x.length<100);
+    if(name&&name!==lastCourse){lastCourse=name;chrome.runtime.sendMessage({op:'course',name:name.trim(),course:COURSE_ID}).catch(()=>{})}
+    const active=selectedCard(list,v);
+    const percent=text(active?.querySelector('.finished-icon'));
+    const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
+    const line=v&&Number.isFinite(v.duration)?' · '+clock(v.currentTime)+' / '+clock(v.duration)+' · '+v.playbackRate+'×':'';
+    const mastery=document.body.innerText.match(/知识点最高掌握度[：:\s]*(\d+(?:\.\d+)?%)/);
+    $('#progress').textContent=cat.length?'目录已完成 '+cat.filter(e=>catalogProgress(e)===100).length+' / '+cat.length:
+      (topic?topic+'\n':'')+'必学 '+list.filter(done).length+' / '+list.length+' · '+(percent||'待确认')+line+(mastery?'\n掌握度 '+mastery[1]:'');
+    $('#review').disabled=!list.length||!list.every(done);
+    if(Date.now()-lastCount>20000){
+      lastCount=Date.now();
+      chrome.runtime.sendMessage({op:'summary',course:COURSE_ID}).then(r=>{if(r?.value)$('#counts').textContent='本课已收录 '+r.value.count+' 题 · '+r.value.topics+' 个知识点'}).catch(()=>{});
+    }
+    if(v&&enabled&&Number.isFinite(v.duration)){
+      const now=Date.now(),t=v.currentTime;
+      if(sample&&sample.v===v&&sample.src===v.currentSrc&&sample.ready&&v.readyState>=2&&t-sample.t>(now-sample.at)/1000*2.2+16){
+        clearRecheck();clearRetry();pause('检测到播放位置大幅前跳。已暂停助手，请检查播放器及其他扩展。');
+      }
+      sample={v,src:v.currentSrc,t,at:now,ready:v.readyState>=2&&t>1};
+    }else sample=null;
   }
   function visitCatalog() {
     const list = catalogCards();
@@ -161,7 +211,11 @@
   }
   function tick() {
     if (stopped) return;
+    if(document.getElementById('local-course-continuation')){
+      pause('请先停用原版助手，再刷新课程页面。');return;
+    }
     try {
+      update();
       if (location.pathname === CATALOG) {
         if (!enabled) return;
         const reason = guard();
@@ -235,7 +289,7 @@
         }
       }
       if (list.every(done)) return nextPoint();
-      if (!active || done(active)) return openCard(list.find(e => !done(e)));
+      if (!active || done(active)) return openCard(list.find(e => !done(e)&&isVideoCard(e))||list.find(e => !done(e)));
       const videoCard = isVideoCard(active);
       if (!videoCard) return pause('非视频资源：' + title(active) + '\n请按网站要求阅读或作答；网站确认已完成后自动继续。', key);
       if (!video) {
@@ -254,7 +308,8 @@
       }
       if (video.ended || endedKey === key) {
         if (!endedSince) endedSince = Date.now();
-        if (Date.now() - endedSince > 15000) {
+        if (Date.now() - endedSince > 20000) {
+          if(retry&&retry.title===title(active))return pause('正常重播后仍未确认完成，请检查平台记录。');
           try {
             sessionStorage.setItem(RECHECK_KEY, JSON.stringify({path: location.pathname, title: title(active)}));
             writeEnabled(true);
@@ -267,10 +322,10 @@
         return;
       }
       if (video.playbackRate !== DESIRED_RATE) {
-        const rateButton = document.querySelector('[rate="1.5"]');
-        if (rateButton) rateButton.click();
+        const rateButton = document.querySelector('[rate="'+DESIRED_RATE+'"]');
+        if (rateButton&&visible(rateButton)) rateButton.click();
         else video.playbackRate = DESIRED_RATE;
-        status('已设为 1.5 倍速：' + title(active) + '\n等待页面确认已完成后切换。');
+        status('已设为 ' + DESIRED_RATE + ' 倍速：' + title(active) + '\n等待页面确认已完成后切换。');
         return;
       }
       if (video.paused) {
@@ -286,17 +341,20 @@
             resumeInFlight = false;
           }
         }
-        status('检测到视频暂停，正在自动恢复（1.5 倍速）：' + title(active));
+        status('检测到视频暂停，正在自动恢复（' + DESIRED_RATE + ' 倍速）：' + title(active));
         return;
       }
-      status('运行中（1.5 倍速）：' + title(active) + '\n等待页面确认已完成后切换。');
+      status('运行中（' + DESIRED_RATE + ' 倍速）：' + title(active) + '\n等待页面确认已完成后切换。');
     } catch (error) { pause('页面结构变化或读取失败，助手已暂停。'); }
   }
   ui.querySelector('#start').onclick = () => {
     awaitingDocument = '';
-    enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
+    sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
   };
   ui.querySelector('#pause').onclick = () => pause('助手已暂停；当前视频可继续正常播放。');
+  if(document.getElementById('local-course-continuation')){
+    writeEnabled(false);status('检测到原版助手，请先停用原版再刷新。');$('#start').disabled=true;return;
+  }
   const timer = setInterval(tick, 1500);
   ui.querySelector('#stop').onclick = () => {
     pause('已停止'); stopped = true; clearInterval(timer); host.remove();
@@ -304,4 +362,3 @@
   status(enabled ? '正在恢复本标签页的连续学习…' : '尚未开始。点击开始，等待真实完成状态。');
   tick();
 })();
-

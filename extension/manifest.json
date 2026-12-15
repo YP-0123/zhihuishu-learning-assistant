@@ -1,12 +1,31 @@
 {
   "manifest_version": 3,
-  "name": "知到课程连续学习助手",
-  "version": "1.0.0",
-  "description": "识别当前新形态课程，依据真实完成状态连续切换必学资源，支持暂停与停止。",
-  "content_scripts": [{
-    "matches": ["https://ai-smart-course-student-pro.zhihuishu.com/*"],
-    "js": ["helper.js"],
-    "run_at": "document_idle",
-    "all_frames": false
-  }]
+  "name": "知到学习与复习助手",
+  "version": "2.0.0",
+  "description": "支持新形态课程的学习进度核对、知识点练习摘录与本地复习。不会代答或提交。",
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "打开本地复习题库"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://ai-smart-course-student-pro.zhihuishu.com/*"
+      ],
+      "js": [
+        "helper.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://studentexamcomh5.zhihuishu.com/studentReviewTestOrExam/*"
+      ],
+      "js": [
+        "questions.js",
+        "capture.js"
+      ]
+    }
+  ]
 }
