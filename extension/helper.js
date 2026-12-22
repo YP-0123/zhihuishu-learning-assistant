@@ -33,13 +33,13 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.0 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.0.1 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select>
   <p><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
   <label><input type="checkbox" id="auto">必学全部完成后打开「去提升」</label>
-  <details><summary>本次日志</summary><p id="logs"></p></details><small>暂停助手不暂停视频。练习由本人作答。</small></div></section>`;
+  <details><summary>本次日志</summary><p id="logs"></p></details><small>默认连续播放视频，未读课件保留待学。</small></div></section>`;
   document.documentElement.append(host);
   const settings='study-v2-ui';
   let opt={};try{opt=JSON.parse(localStorage.getItem(settings)||'{}')}catch{}
@@ -146,13 +146,19 @@
     pause('已打开提升入口。请自行开始练习并作答。');
     button.click();
   }
-  function nextPoint() {
+  let leaving = false;
+  function nextPoint(videoOnly = false) {
+    if (leaving) return;
     const id=pointId();
     if(!id)return pause('请检查当前知识点。');
     verifiedPoints.add(id);
     try{sessionStorage.setItem(VERIFIED_KEY,JSON.stringify([...verifiedPoints]))}catch{}
-    if($('#auto').checked)return review();
-    pause('本知识点必学资源已完成。可点「去提升」练习，或返回总目录。');
+    if(!videoOnly && $('#auto').checked)return review();
+    writeEnabled(true);
+    if (!readEnabled()) return pause('标签页无法保存连播状态，请检查网站存储权限。');
+    status(videoOnly ? '本节无待播视频，课件待学。正在切换…' : '本节已完成，正在查找下一节…');
+    location.assign(CATALOG);
+    leaving = true;
   }
   let lastCourse='',sample=null,lastCount=0;
   function update(){
@@ -202,7 +208,7 @@
     if (!next) {
       const unresolved = list.filter(e => catalogProgress(e) < 100);
       return pause(unresolved.length
-        ? '已核对当前目录的 ' + ids.size + ' 个知识点；仍有 ' + unresolved.length + ' 个学习进度未同步到 100%，请检查网站记录。'
+        ? '本轮连播结束，已检查 ' + ids.size + ' 个知识点；仍有 ' + unresolved.length + ' 个未完成，请核对待学课件和学习记录。'
         : '当前目录的 ' + ids.size + ' 个知识点均显示 100%；请另行核对其他目录、作业和练习。');
     }
     catalogPending = { title: text(next.querySelector('.item-title')), since: Date.now() };
@@ -210,7 +216,7 @@
     status('正在进入知识点：' + catalogPending.title);
   }
   function tick() {
-    if (stopped) return;
+    if (stopped || leaving) return;
     if(document.getElementById('local-course-continuation')){
       pause('请先停用原版助手，再刷新课程页面。');return;
     }
@@ -289,6 +295,11 @@
         }
       }
       if (list.every(done)) return nextPoint();
+      if (!$('#auto').checked) {
+        const remaining = list.find(e => isVideoCard(e) && !done(e));
+        if (!remaining && list.some(isVideoCard)) return nextPoint(true);
+        if (remaining && (!active || !isVideoCard(active))) return openCard(remaining);
+      }
       if (!active || done(active)) return openCard(list.find(e => !done(e)&&isVideoCard(e))||list.find(e => !done(e)));
       const videoCard = isVideoCard(active);
       if (!videoCard) return pause('非视频资源：' + title(active) + '\n请按网站要求阅读或作答；网站确认已完成后自动继续。', key);
@@ -299,6 +310,11 @@
         return;
       }
       videoLoadingSince = 0;
+      // A clip boundary can pause a shared video without firing ended.
+      const clip = document.body.innerText.match(/相关知识点讲解片段[：:\s]*\d+:\d\d:\d\d\s*[-–—]\s*(\d+):(\d\d):(\d\d)/);
+      const end = clip && (+clip[1]*3600 + +clip[2]*60 + +clip[3]);
+      const atBoundary = end > 0 && video.paused && !video.seeking &&
+        matchesVideo(active,video) && Math.abs(video.currentTime - end) < 1;
       // Reopening the same resource creates a fresh player but keeps the same
       // page/title key. Clear the previous end marker once that fresh player
       // has actually rewound, otherwise Start/Continue immediately pauses it.
@@ -306,19 +322,20 @@
         endedKey = '';
         endedSince = 0;
       }
-      if (video.ended || endedKey === key) {
+      if (!atBoundary && !video.ended && !endedKey) endedSince = 0;
+      if (video.ended || atBoundary || endedKey === key) {
         if (!endedSince) endedSince = Date.now();
         if (Date.now() - endedSince > 20000) {
           if(retry&&retry.title===title(active))return pause('正常重播后仍未确认完成，请检查平台记录。');
           try {
             sessionStorage.setItem(RECHECK_KEY, JSON.stringify({path: location.pathname, title: title(active)}));
             writeEnabled(true);
-            status('视频已真实结束，正在刷新一次核对网站完成记录…');
+            status('讲解片段已结束，正在刷新一次核对网站完成记录…');
             location.reload();
           } catch (_) { pause('无法保存刷新核对状态，请手动刷新核对学习记录。'); }
           return;
         }
-        status('视频已结束，等待网页写入完成状态：' + title(active));
+        status('片段已结束，等待网页写入完成状态：' + title(active));
         return;
       }
       if (video.playbackRate !== DESIRED_RATE) {
@@ -349,6 +366,8 @@
   }
   ui.querySelector('#start').onclick = () => {
     awaitingDocument = '';
+    verifiedPoints.clear();
+    try {sessionStorage.removeItem(VERIFIED_KEY)} catch {}
     sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
   };
   ui.querySelector('#pause').onclick = () => pause('助手已暂停；当前视频可继续正常播放。');

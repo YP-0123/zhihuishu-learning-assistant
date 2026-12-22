@@ -28,7 +28,7 @@ test('non-course pages do not mount assistant', () => {
 test('catalog derives course and class IDs and waits for stable directory', () => {
   const prefix = source.slice(0, source.indexOf('  const host ='));
   const helpers = source.slice(source.indexOf('  const pointId ='), source.indexOf('  const currentKey ='));
-  const navigation = source.slice(source.indexOf('  function nextPoint()'), source.indexOf('  function tick()'));
+  const navigation = source.slice(source.indexOf('  let leaving = false;'), source.indexOf('  function tick()'));
   let now = 10000;
   const clicks = [];
   const cards = [100, 25, 0].map((progress, i) => ({ getAttribute: () => String(i + 1), querySelector: selector => ({ textContent: selector === '.progress-num' ? progress + '%' : 'point' + i }), click: () => clicks.push(i) }));
