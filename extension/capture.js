@@ -57,7 +57,7 @@ async function record(q,force=false){
  const result=await chrome.runtime.sendMessage({op:'save',q:{...item,course,visit,images,incomplete}});
  if(!result||result.error)throw Error(result?.error||'存储不可用');
  last=sig;
- if(!force){report='';say('已保存第 '+q.num+' 题 · 本地共 '+result.value+' 题'+(incomplete?' · 图片未完整保存，请手动补图':''));}
+ if(!force){say((report?report+' · ':'')+'已保存第 '+q.num+' 题 · 本地共 '+result.value+' 题'+(incomplete?' · 图片未完整保存，请手动补图':''));}
  return incomplete;
 }
 function blocked(){
@@ -120,6 +120,11 @@ $('#scan').onclick=async()=>{
    const q=current();if(q&&!msg&&!todo.has(q.num))last=JSON.stringify({...q,imgs:undefined})+q.imgs.map(i=>i.naturalWidth).join(',');
  }
 };
+function freshPractice(q){
+ const body=document.body.innerText;
+ return q.num==='1' && !q.answers.length && /知识点练习/.test(body) &&
+   /答题进度\s*0\s*%/.test(body) && !/考试剩余时间|已提交|提交成功/.test(body);
+}
 let stable='',entry=true;
 setInterval(async()=>{
  if(scan||working||returning)return;
@@ -130,10 +135,10 @@ setInterval(async()=>{
  if(originPage!==location.href){originPage=location.href;stable=last=report='';el.remove()}
  if(blocked()){el.remove();return}
  const q=current();if(!q){if(!queue||!savedGroup)el.remove();return}
- if(!el.isConnected)document.documentElement.append(el);
+ if(!el.isConnected){document.documentElement.append(el);say('正在识别题目和答题卡…')}
  const signature=JSON.stringify([q.num,q.stem,q.options,q.answers,q.mine,q.analysis,q.wrong]);
  if(signature!==stable){stable=signature;return}
- if(autoScan && (q.answers.length || document.querySelector('.questionContent input:checked,.questionContent .is-checked,.questionContent textarea')))autoScan=false;
+ if(autoScan && (q.num!=='1' || q.answers.length || document.querySelector('.questionContent input:checked,.questionContent .is-checked,.questionContent textarea')))autoScan=false;
  if(autoScan && numbers().length && q.num==='1'){
    autoScan=false;
    return $('#scan').onclick();
@@ -144,6 +149,7 @@ setInterval(async()=>{
      entry=false;
      const {value:start}=await chrome.runtime.sendMessage({op:'takePractice',course}).catch(()=>({})) || {};
      if(validQueue(start)){queue=start;savedGroup=false;rememberQueue();autoScan=!q.answers.length}
+     else if(!savedGroup && freshPractice(q))autoScan=true;
      if((start===true||validQueue(start)) && !blocked() && current()?.num===q.num && q.num!=='1' && !q.answers.length){
        const first=numbers().filter(e=>e.innerText.trim()==='1');
        if(first.length===1 && !document.querySelector('.questionContent input:checked,.questionContent .is-checked,.questionContent textarea')){

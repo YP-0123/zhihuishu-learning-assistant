@@ -30,3 +30,20 @@ test('capture whole set, return to question one and wait for submission before n
  assert.equal(dest,failed?'':'https://ai-smart-course-student-pro.zhihuishu.com'+catalog);
  }
 });
+
+test('direct knowledge practice saves all six only at zero progress without a queue',async()=>{
+ for(const pct of [0,10,100]){
+  let tick,n='1';const nodes={},saved=new Set();
+  const root={querySelector:k=>nodes[k]??={}};
+  const document={body:{innerText:'知识点练习默认部分\n答题进度\n'+pct+'%'},createElement:()=>({style:{},attachShadow:()=>root,isConnected:true}),querySelector:()=>null,
+   querySelectorAll:k=>k==='.font-sec-style-node'?'123456'.split('').map(num=>({innerText:num,getClientRects:()=>[1],click:()=>n=num})):[]};
+  vm.runInNewContext(source('capture'),{document,location:{pathname:'/studentReviewTestOrExam/a/b/c/111'},crypto:{randomUUID:()=> 'visit'},
+   setTimeout:f=>f(),setInterval:f=>tick=f,QBank:{extract:()=>({num:n,stem:n,answers:[],imgs:[]})},chrome:{runtime:{sendMessage:async m=>{
+    if(m.op==='save')saved.add(m.q.num);
+    return {value:m.op==='takePractice'?false:saved.size};
+   }}}});
+  await tick();await tick();await tick();
+  assert.equal(n,'1');assert.equal(saved.size,pct===0?6:1);
+  if(!pct)assert.match(nodes.p.textContent,/6\/6/);
+ }
+});
