@@ -31,13 +31,20 @@ async function handle(m,s){
  }
  if(m.op==='all'&&self)return read('bank');
  if(m.op==='names'&&self)return (await read('courses')).filter(x=>x.id);
- const intent='practice:'+m.course;
+ const intent='practice:'+s.tab?.id+':'+m.course;
+ const collected='saved:'+s.tab?.id+':'+m.course;
+ if(m.op==='isCollected' && course && (u.pathname.startsWith('/examPreview/'+m.course+'/') || u.pathname.startsWith('/singleCourse/knowledgeStudy/'+m.course+'/'))){
+   const v=await read('courses',collected);
+   return v?.run===m.run && v?.point===m.id && v?.expires>Date.now();
+ }
+ if(m.op==='collected' && practice && u.pathname.split('/')[5]===m.course)
+   return tx('courses','readwrite',store=>store.put({point:m.id,run:m.run,expires:Date.now()+7200000},collected));
  if(m.op==='startPractice'&&course&&u.pathname.split('/')[2]===m.course)
-   return tx('courses','readwrite',s=>s.put({expires:Date.now()+120000},intent));
+   return tx('courses','readwrite',s=>s.put({expires:Date.now()+120000,queue:m.queue||null},intent));
  if(m.op==='takePractice'&&practice&&u.pathname.split('/')[5]===m.course)
    return tx('courses','readwrite',(s,set)=>{
      const r=s.get(intent);
-     r.onsuccess=()=>{set(r.result?.expires>Date.now());if(r.result)s.delete(intent)};
+     r.onsuccess=()=>{set(r.result?.expires>Date.now()?(r.result.queue||true):false);if(r.result)s.delete(intent)};
    });
  if(m.op==='course'&&course&&m.name&&m.course)return tx('courses','readwrite',s=>s.put({id:m.course,name:m.name},m.course));
  if(m.op==='save'&&practice)return save(m.q);

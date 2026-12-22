@@ -1,5 +1,23 @@
 (() => {
   'use strict';
+  const roundKey='study:practice-round:220';
+  function round(){
+    try{
+      const r=JSON.parse(sessionStorage.getItem(roundKey));
+      if(r && r.until>Date.now() && r.catalog==='/singleCourse/knowledgeStudy/'+r.course+'/'+r.classId && /^\d+$/.test(r.course) && /^\d+$/.test(r.classId))return r;
+    }catch{}
+    return null;
+  }
+  function keepRound(r){
+    try{
+      if(r)sessionStorage.setItem(roundKey,JSON.stringify({...r,until:Date.now()+7200000}));
+      else sessionStorage.removeItem(roundKey);
+      return true;
+    }catch{return false}
+  }
+  function sequenceTarget(items,seen){
+    return items.find(x=>x.ready && needsPractice(x.score) && !seen.includes(x.id));
+  }
   const flowKey='study:practice-entry:v212';
   function flow(){
     try{
@@ -24,7 +42,7 @@
        btn.getAttribute('aria-disabled')==='true'||Date.now()-historyTime<8000)return true;
     if(historyAttempts>=3){clearFlow();return false}
     historyAttempts++;historyTime=Date.now();
-    chrome.runtime.sendMessage({op:'startPractice',course:x.course}).catch(()=>{});
+    chrome.runtime.sendMessage({op:'startPractice',course:x.course,queue:round()?.history===location.pathname?round():null}).catch(()=>{});
     btn.click();
     return true;
   }
@@ -33,6 +51,18 @@
       const poll=setInterval(()=>{if(!historyStep())clearInterval(poll)},1500);
       window.addEventListener('pagehide',clearFlow,{once:true});
     }
+    return;
+  }
+  const pendingRound=round();
+  if(pendingRound?.id && location.pathname.startsWith('/examPreview/'+pendingRound.course+'/') &&
+     location.pathname.split('/').includes(pendingRound.id)){
+    const timer=setInterval(async()=>{
+      if(!document.querySelector('.exam-item') || !/参考答案/.test(document.body.innerText) ||
+         /人机验证|请先登录/.test(document.body.innerText))return;
+      clearInterval(timer);
+      const res=await chrome.runtime.sendMessage({op:'isCollected',course:pendingRound.course,id:pendingRound.id,run:pendingRound.run});
+      if(res?.value===true && round()?.run===pendingRound.run)location.assign(pendingRound.catalog);
+    },1500);
     return;
   }
   const route = location.pathname.match(/^\/(?:learnPage|singleCourse\/knowledgeStudy)\/(\d+)\/(?:\d+\/)?(\d+)\/?$/);
@@ -68,7 +98,7 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.1.2 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.2.0 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
@@ -112,7 +142,13 @@
   $('#auto').onchange=()=>{opt.auto=$('#auto').checked;remember()};
   $('#bank').onclick=()=>chrome.runtime.sendMessage({op:'open'});
   $('#catalog').onclick=()=>{pause('已暂停');location.assign(CATALOG)};
-  $('#review').onclick=()=>review();
+  $('#review').onclick=()=>{
+    pause('按目录查找掌握度低于 90% 的知识点…');
+    if(!keepRound({course:COURSE_ID,classId:route[2],catalog:CATALOG,seen:[],run:String(Date.now())}))return status('无法保存练习进度');
+    queueSignature='';queueSince=Date.now();
+    if(location.pathname!==CATALOG)location.assign(CATALOG);
+    else tick();
+  };
   function readEnabled(){try{return sessionStorage.getItem(KEY)==='yes'}catch{return false}}
   function writeEnabled(v){try{if(v)sessionStorage.setItem(KEY,'yes');else sessionStorage.removeItem(KEY)}catch{}}
   let enabled = readEnabled();
@@ -133,7 +169,7 @@
     $('#logs').textContent=(new Date().toLocaleTimeString()+' '+s.replace(/\n/g,' ')+'\n'+$('#logs').textContent).split('\n').slice(0,12).join('\n');
   };
   function pause(reason) {
-    clearFlow();clickCount=0;
+    keepRound(null);clearFlow();clickCount=0;
     enabled = false;
     pending = null;
     writeEnabled(false);
@@ -196,7 +232,7 @@
       if(event.isTrusted){
         pause('正在进入掌握度练习…');planPoint(pointId());clickAt=Date.now();clickCount=1;
       }
-      chrome.runtime.sendMessage({op:'startPractice',course:COURSE_ID}).catch(()=>{});
+      chrome.runtime.sendMessage({op:'startPractice',course:COURSE_ID,queue:round()?.path===location.pathname?round():null}).catch(()=>{});
     }
   },true);
   function planPoint(id){
@@ -209,8 +245,46 @@
     else tick();
   };
   let firstSeen='',firstAt=0,clickAt=0,clickCount=0;
+  let verifiedRound='',checkingRound=false;
+  let queueSignature='',queueSince=Date.now(),queueChanged=0;
+  function runQueue(r){
+    if(document.hidden)return true;
+    const reason=guard();if(reason){pause(reason);return true}
+    if(Date.now()-queueSince>45000){pause('目录加载超时，请重新点去提升。');return true}
+    const items=catalogCards().map(e=>({e,id:e.getAttribute('knowledgeid'),score:masteryOf(e.innerText||e.textContent),ready:catalogProgress(e)===100}));
+    const signature=items.map(x=>x.id+':'+x.score+':'+x.ready).join(',');
+    if(signature!==queueSignature){queueSignature=signature;queueChanged=Date.now()}
+    if(!items.length||Date.now()-queueChanged<3000||[...document.querySelectorAll('.el-loading-mask,[aria-busy="true"]')].some(visible)){
+      status('正在核对目录和最新掌握度…');return true;
+    }
+    if(r.id && verifiedRound!==r.run+'-'+r.id){
+      if(!checkingRound){
+        checkingRound=true;
+        chrome.runtime.sendMessage({op:'isCollected',course:r.course,id:r.id,run:r.run}).then(res=>{
+          if(round()?.run!==r.run)return;
+          if(res?.value===true)verifiedRound=r.run+'-'+r.id;
+          else pause('上节收录尚未确认。请点去提升重新核对目录。');
+        }).catch(()=>{if(round()?.run===r.run)pause('无法核对本地题库，请重新加载扩展。')}).finally(()=>{checkingRound=false});
+      }
+      return true;
+    }
+    if(r.id && !r.seen.includes(r.id))r.seen.push(r.id);
+    const next=sequenceTarget(items,r.seen);
+    if(!next){
+      const low=items.filter(x=>needsPractice(x.score));
+      pause('本轮结束 · 仍低于 90% '+low.length+' 个，其中必学未完成 '+low.filter(x=>!x.ready).length+' 个。再次点去提升可复查。');
+      return true;
+    }
+    const id=next.id;
+    if(!planPoint(id)||!keepRound({...r,...flow(),id})){pause('练习进度保存失败');return true}
+    status('正在进入 '+text(next.e.querySelector('.item-title'))+' · '+next.score+'%');
+    next.e.click();return true;
+  }
   function practiceStep(){
-    const x=flow();
+    const x=flow(),r=round();
+    if(r?.catalog===location.pathname && !x)return runQueue(r);
+    if(r?.catalog===location.pathname && x?.path && Date.now()-x.until+45000>15000){pause('进入知识点超时，请检查页面后重试。');return true}
+    if(r?.path===location.pathname && !x){pause('提升入口超时，请检查本节必学状态。');return true}
     if(!x)return false;
     if(location.pathname.startsWith('/masteryHistory/'))return historyStep();
     if(x.catalog!==location.pathname && x.path!==location.pathname)return false;
@@ -317,8 +391,8 @@
     practiceList(cat);
     $('#progress').textContent=cat.length?'目录已完成 '+cat.filter(e=>catalogProgress(e)===100).length+' / '+cat.length:
       (topic?topic+'\n':'')+'必学 '+list.filter(done).length+' / '+list.length+' · '+(percent||'待确认')+line+(mastery!==null?'\n掌握度 '+mastery+'% · '+(needsPractice(mastery)?'待重练':'已达标'):/免考知识点|无练习题/.test(document.body.innerText)?'\n免考，无需重练':'\n掌握度待确认');
-    $('#review').textContent=needsPractice(mastery)?'去重练':'去提升';
-    $('#review').disabled=!list.length||!list.every(done);
+    $('#review').textContent='去提升';
+    $('#review').disabled=false;
     if(Date.now()-lastCount>20000){
       lastCount=Date.now();
       chrome.runtime.sendMessage({op:'summary',course:COURSE_ID}).then(r=>{if(r?.value)$('#counts').textContent='本课已收录 '+r.value.count+' 题 · '+r.value.topics+' 个知识点'}).catch(()=>{});
@@ -561,12 +635,14 @@
     } catch (error) { pause('页面结构变化或读取失败，助手已暂停。'); }
   }
   ui.querySelector('#start').onclick = () => {
-    clearFlow();clickCount=0;qualityAttempt=null;sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
+    keepRound(null);clearFlow();clickCount=0;qualityAttempt=null;sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
   };
   ui.querySelector('#pause').onclick = () => pause('助手已暂停；当前视频可继续正常播放。');
   if(document.getElementById('local-course-continuation')){
     writeEnabled(false);status('检测到原版助手，请先停用原版再刷新。');$('#start').disabled=true;return;
   }
+  globalThis.addEventListener?.('pageshow',e=>{if(e.persisted && round() && location.pathname===CATALOG)location.reload()});
+  if(round()?.catalog===location.pathname){clearFlow();enabled=false;writeEnabled(false)}
   globalThis.addEventListener?.('pagehide',()=>{if(location.pathname.startsWith('/masteryHistory/'))clearFlow()});
   const timer = setInterval(tick, 1500);
   ui.querySelector('#stop').onclick = () => {
