@@ -86,7 +86,7 @@
     const el = visibleQ();
     return el ? [...el.querySelectorAll('li .stem,.checkbox-views .el-checkbox__label pre')] : [];
   }
-  function selectOptions(q, idxs) {
+  async function selectOptions(q, idxs) {
     const els = optionEls();
     if (els.length !== q.options.length) throw Error('选项数量不一致 ' + els.length + '/' + q.options.length);
     if (/多选|不定项/.test(q.type)) {
@@ -94,38 +94,33 @@
         const el = els[i];
         const lab = el.closest('label');
         const inp = lab ? lab.querySelector('input[type=checkbox]') : null;
-        if (!inp) { el.click(); continue; }
+        if (!inp) { el.click(); await sleep(150); continue; }
         if (inp.checked) continue;
         inp.click();
-        if (!inp.checked) { el.click(); log('fallback label.click ' + i); }
-        if (!inp.checked) { inp.checked = true; inp.dispatchEvent(new Event('change', { bubbles: true })); log('fallback change ' + i); }
+        await sleep(150);
+        if (!inp.checked) { el.click(); await sleep(150); log('fallback label.click ' + i); }
+        if (!inp.checked) { inp.checked = true; inp.dispatchEvent(new Event('change', { bubbles: true })); await sleep(150); log('fallback change ' + i); }
         log('multi ' + i + ' checked=' + inp.checked);
-        if (inp.checked) inp.dispatchEvent(new Event('change', { bubbles: true }));
       }
-      log('multi final ' + [...document.querySelectorAll('.checkbox-views input[type=checkbox]')].map(x => x.checked ? 1 : 0).join(''));
-      log('checkedcls ' + [...document.querySelectorAll('.checkbox-views .el-checkbox__input')].map(x => x.className.includes('is-checked') ? 1 : 0).join('') + ' labelcls ' + [...document.querySelectorAll('.checkbox-views label.el-checkbox')].map(x => x.className.includes('is-checked') ? 1 : 0).join(''));
-      try {
-        const v0 = (els[0].closest('label') || els[0]).__vue__;
-        if (v0) log('VUE model=' + JSON.stringify(v0.model) + ' parent=' + JSON.stringify(v0.$parent && (v0.$parent.value || v0.$parent.modelValue)).slice(0, 100) + ' checked=' + JSON.stringify(v0.$props ? v0.$props.checked : null).slice(0,100));
-        else log('no __vue__ on label');
-      } catch (e) { log('vue err ' + (e && e.message)); }
-    } else for (const i of idxs) els[i].click();
+      log('multi final ' + [...document.querySelectorAll('.checkbox-views input[type=checkbox]')].map(x => x.checked ? 1 : 0).join('') + ' cls ' + [...document.querySelectorAll('.checkbox-views .el-checkbox__input')].map(x => x.className.includes('is-checked') ? 1 : 0).join(''));
+    } else for (const i of idxs) { els[i].click(); await sleep(50); }
   }
-  function clickRandom(q) {
+  async function clickRandom(q) {
     const many = /多选|不定项/.test(q.type);
     let idxs;
     if (many) {
       idxs = q.options.map((_, i) => i).filter(() => Math.random() < 0.5);
       if (!idxs.length) idxs = [Math.floor(Math.random() * q.options.length)];
     } else idxs = [Math.floor(Math.random() * q.options.length)];
-    selectOptions(q, idxs);
+    await selectOptions(q, idxs);
   }
-  function clickByRecord(q, recs) {
+  async function clickByRecord(q, recs) {
     const idxs = matchAnswers(q, recs);
     if (!idxs) return false;
-    selectOptions(q, idxs);
+    await selectOptions(q, idxs);
     return true;
   }
+
   async function goNumber(num) {
     for (let k = 0; k < 24; k++) {
       const q = extQ();
@@ -227,6 +222,17 @@
     const score = pageMastery();
     if (score === null) { say('读取成绩页掌握度…'); return; }
     if (st.lastLogged !== score + '/' + st.attempt) { st.lastLogged = score + '/' + st.attempt; log('成绩 ' + score + ' attempt=' + st.attempt); }
+    if (score < 90) {
+      if (st.resultObs !== score) { st.resultObs = score; st.resultObsAt = Date.now(); await setState(st); log('成绩观察 ' + score); return; }
+      if (Date.now() - (st.resultObsAt || 0) < 4000) { say('成绩确认中 ' + score + '%'); return; }
+      if (Date.now() - (st.resultReloadAt || 0) > 8000) {
+        st.resultReloadAt = Date.now(); st.resultObs = null; st.resultObsAt = 0;
+        await setState(st);
+        log('成绩 ' + score + '% < 90 → 刷新成绩页重读');
+        location.reload();
+        return;
+      }
+    }
     const catalog = '/singleCourse/knowledgeStudy/' + st.course + '/' + st.classId;
     if (score >= 90) {
       st.tried = Array.from(new Set([...(st.tried || []), st.pointId]));
@@ -300,10 +306,14 @@
       await goNumber(nums[i]);
       const q = await stableQuestion(nums[i]);
       if (!q) throw Error('第' + nums[i] + '题未稳定');
-      if (mode === 'random') clickRandom(q);
-      else if (!clickByRecord(q, recs)) { missing++; log('无答案→随机 第' + nums[i] + '题'); clickRandom(q); }
+      if (mode === 'random') await clickRandom(q);
+      else if (!(await clickByRecord(q, recs))) { missing++; log('无答案→随机 第' + nums[i] + '题'); await clickRandom(q); }
       else log('答第' + nums[i] + '题 ' + JSON.stringify(matchAnswers(q, recs).map(k => q.options[k])).slice(0, 80));
       await sleep(120);
+      if (/多选|不定项/.test(q.type)) {
+        log('postcls ' + [...document.querySelectorAll('.checkbox-views .el-checkbox__input')].map(x => x.className.includes('is-checked') ? 1 : 0).join('') + ' checked ' + [...document.querySelectorAll('.checkbox-views input[type=checkbox]')].map(x => x.checked ? 1 : 0).join(''));
+        try { const vv = (optionEls()[0].closest('label') || optionEls()[0]).__vueParentComponent; log('vue3 ' + (vv ? ('modelValue=' + JSON.stringify(vv.props ? vv.props.modelValue : undefined).slice(0, 80)) : 'none')); } catch (e) {}
+      }
       if (i < nums.length - 1 && clickText('下一题')) {
         for (let k = 0; k < 15; k++) { await sleep(200); const nq = extQ(); if (nq && String(nq.num) === String(nums[i + 1])) break; }
         log('next→' + (extQ() ? extQ().num : '?'));
@@ -319,7 +329,8 @@
       pct = progressPct();
       log('pct after return ' + pct);
     }
-    if (pct !== 100) { say('答题进度 ' + pct + '%，未满 100，停止本轮'); return; }
+    if (pct !== 100 && nums.length > 1) { say('答题进度 ' + pct + '%，未满 100，停止本轮'); return; }
+    if (pct !== 100 && nums.length === 1) log('单题卷：进度 ' + pct + '%，仍提交');
     st.phase = 'result'; st.actionAt = Date.now();
     await setState(st);
     log('提交 ' + nums.length + '题');
