@@ -15,7 +15,7 @@
         "https://ai-smart-course-student-pro.zhihuishu.com/*"
       ],
       "js": [
-        "preview.js", "helper.js"
+        "preview.js", "helper.js", "mastery.js"
       ]
     },
     {
@@ -24,7 +24,7 @@
       ],
       "js": [
         "questions.js",
-        "capture.js"
+        "capture.js", "mastery.js"
       ]
     }
   ]

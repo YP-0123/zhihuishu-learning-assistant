@@ -35,8 +35,10 @@ globalThis.studyPreview=(()=>{
   const body=document.body.innerText;
   if(!/知识点练习/.test(body)||/人机验证|考试剩余时间|请先登录/.test(body))return false;
   const nodes=[...document.querySelectorAll('.exam-item')].filter(e=>e.getClientRects().length);
-  const card=body.split('答题卡').pop().split('\n').map(x=>x.trim()).filter(x=>/^\d+$/.test(x));
-  if(!nodes.length||card.length!==nodes.length||!card.every((v,i)=>+v===i+1))return false;
+  if(!nodes.length)return -1;
+  const card=body.split('答题卡').slice(1).map(s=>s.split('\n').map(x=>x.trim()).filter(x=>/^\d+$/.test(x))).find(a=>a.length&&a.every((v,i)=>+v===i+1))||[];
+  if(!card.length)return -1;
+  if(card.length!==nodes.length)return false;
   const topic=body.split('测试题目')[0].trim().split('\n').pop();
   const rows=nodes.map(e=>parse(e.innerText));
   if(rows.some(x=>!x))return false;
@@ -44,7 +46,7 @@ globalThis.studyPreview=(()=>{
   for(const row of rows){
    if(location.pathname!==path)return false;
    const result=await chrome.runtime.sendMessage({op:'previewSave',q:{...row,course,topic,visit,images:[]}});
-   if(!result||result.error||!Number.isInteger(result.value))throw Error('题库写入失败');
+   if(!result||result.error||!Number.isInteger(result.value))throw Error('题库写入失败 '+JSON.stringify(result).slice(0,200));
   }
   return rows.length;
  }

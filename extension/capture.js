@@ -33,6 +33,7 @@ function backToCourse(){
 resumeQueue();
 $('#backQueue').onclick=backToCourse;
 let last='',report='',scan=false,working=false,stop=false;
+globalThis.__studyCapture=()=>({scan,working,savedGroup,autoScan});
 function current(){return location.pathname.split('/')[5]===course?QBank.extract(document):null}
 function numbers(){return [...document.querySelectorAll('.font-sec-style-node')].filter(e=>/^\d+$/.test(e.innerText.trim())&&e.getClientRects().length)}
 async function picture(img){

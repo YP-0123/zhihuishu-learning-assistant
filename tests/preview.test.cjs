@@ -17,3 +17,20 @@ test('preview waits for full card and persists six published answers, including 
  assert.equal(saved[4].answers[0],'错');assert.equal(saved[5].answers[0],'中国特色社会主义');
  ctx.chrome.runtime.sendMessage=async()=>({error:'full'});await assert.rejects(collect());
 });
+test('preview reports wait (-1) while answer card digits are still rendering',async()=>{
+ const saved=[];
+ const body={innerText:'专题\n测试题目\n答题卡\n知识点练习默认部分\n'};
+ const ctx={location:{pathname:'/examPreview/111/222/333/444'},document:{body,querySelectorAll:()=>entries.map(innerText=>({innerText,getClientRects:()=>[1]}))},chrome:{runtime:{sendMessage:async m=>({value:saved.push(m.q)})}}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../extension/preview.js'),'utf8'),ctx);
+ assert.equal(await ctx.studyPreview.collect(),-1);
+ assert.equal(saved.length,0);
+ body.innerText+='1\n2\n3\n4\n5\n6';
+ assert.equal(await ctx.studyPreview.collect(),6);
+});
+test('answer card digits still parse when a note text also contains the word 答题卡',async()=>{
+ const saved=[];
+ const doc={body:{innerText:'专题\n测试题目\n答题卡\n知识点练习默认部分\n1\n2\n3\n4\n5\n6\n答对\n答错\n未作答\n正在核对解析与答题卡…'},querySelectorAll:()=>entries.map(innerText=>({innerText,getClientRects:()=>[1]}))};
+ const ctx={location:{pathname:'/examPreview/111/222/333/444'},document:doc,chrome:{runtime:{sendMessage:async m=>({value:saved.push(m.q)})}}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../extension/preview.js'),'utf8'),ctx);
+ assert.equal(await ctx.studyPreview.collect(),6);
+});

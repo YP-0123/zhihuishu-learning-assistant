@@ -48,10 +48,16 @@ async function handle(m,s){
    });
  if(m.op==='course'&&course&&m.name&&m.course)return tx('courses','readwrite',s=>s.put({id:m.course,name:m.name},m.course));
  if(m.op==='previewSave'&&course&&u.pathname.startsWith('/examPreview/'+m.q.course+'/')&&m.q.answers?.length)return save(m.q);
+ if(m.op==='autoGet')return (await read('courses','auto:'+(s.tab?.id||0)))||null;
+ if(m.op==='autoSet'&&m.state)return tx('courses','readwrite',store=>store.put(m.state,'auto:'+(s.tab?.id||0)));
+ if(m.op==='autoClear')return tx('courses','readwrite',store=>store.delete('auto:'+(s.tab?.id||0)));
+ if(m.op==='autoDump'&&self)return (await read('courses')).filter(x=>x&&x.startedAt&&x.phase);
+ if(m.op==='autoAnswers'&&practice&&u.pathname.split('/')[5]===m.course){const all=await read('bank');return (all||[]).filter(q=>q.course===m.course&&q.answers&&q.answers.length).map(q=>({stem:q.stem,type:q.type,options:q.options,answers:q.answers,analysis:q.analysis||''}));}
  if(m.op==='save'&&practice)return save(m.q);
  if(m.op==='summary'&&(course||practice))return tx('bank','readonly',(s,set)=>{
    const r=s.openCursor();let count=0,topics=new Set();r.onsuccess=()=>{const c=r.result;if(!c)return set({count,topics:topics.size});if(c.value.course===m.course){count++;c.value.topics.forEach(t=>topics.add(t))}c.continue()};
  });
+ if(m.op==='autoStopAll'&&self)return tx('courses','readwrite',(s,set)=>{const r=s.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return set(true);if(c.value&&c.value.phase&&c.value.startedAt)s.delete(c.key);c.continue();}});
  throw Error('未知操作');
 }
 chrome.runtime.onMessage.addListener((m,s,reply)=>{handle(m,s).then(value=>reply({value}),e=>reply({error:String(e)}));return true});

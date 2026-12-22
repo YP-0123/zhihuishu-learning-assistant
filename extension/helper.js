@@ -67,13 +67,14 @@
     note.style.cssText='position:fixed;bottom:20px;left:16px;background:#094e52;color:white;padding:12px;border-radius:10px;z-index:2147483646';
     note.textContent='正在核对解析与答题卡…';
     document.body.append(note);
-    let busy=false,count=0;
+    let busy=false,count=0,startedAt=Date.now();
     const timer=setInterval(async()=>{
       if(path!==location.pathname){clearInterval(timer);note.remove();return}
       if(busy)return;
       busy=true;
       try{
         const n=await globalThis.studyPreview.collect();
+        if(n===-1){if(Date.now()-startedAt>120000){clearInterval(timer);note.textContent='解析或题号不完整，已留在本页。请核对后刷新。'}return;}
         if(!n){
           if(++count>=25){clearInterval(timer);note.textContent='解析或题号不完整，已留在本页。请核对后刷新。'}
           return;
@@ -91,7 +92,13 @@
   }
   if(previewStep())return;
   const route = location.pathname.match(/^\/(?:learnPage|singleCourse\/knowledgeStudy)\/(\d+)\/(?:\d+\/)?(\d+)\/?$/);
-  if (!route) return;
+  if (!route) {
+    if (location.pathname.startsWith('/point/')) {
+      const watch=setInterval(()=>{if(location.pathname.startsWith('/examPreview/')){clearInterval(watch);previewStep();}},800);
+      window.addEventListener('pagehide',()=>clearInterval(watch),{once:true});
+    }
+    return;
+  }
   const COURSE_ID = route[1];
   const COURSE = '/learnPage/' + COURSE_ID + '/';
   const CATALOG = '/singleCourse/knowledgeStudy/' + COURSE_ID + '/' + route[2];
@@ -129,7 +136,7 @@
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
   <label>清晰度 <select id="quality"><option value="">跟随网站</option><option value="流畅">流畅</option><option value="高清">高清</option></select></label></p>
   <small id="qualityState" aria-live="polite"></small>
-  <p><button id="firstPractice">从第一节练习</button><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
+  <p><button id="firstPractice">从第一节练习</button><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button><button id="autoMastery">自动提分</button></p>
   <details id="practiceList" hidden><summary id="practiceSummary"></summary><div id="practiceRows" style="max-height:155px;overflow:auto"></div></details>
   <label><input type="checkbox" id="auto">必学完成且掌握度低于 90% 时打开「去提升」</label>
   <details><summary>本次日志</summary><p id="logs"></p></details><small>依次打开视频和课件，必学全部完成后换节。</small></div></section>`;
@@ -166,6 +173,7 @@
   $('#auto').checked=!!opt.auto;
   $('#auto').onchange=()=>{opt.auto=$('#auto').checked;remember()};
   $('#bank').onclick=()=>chrome.runtime.sendMessage({op:'open'});
+  $('#autoMastery').onclick=()=>{if(globalThis.studyMastery)globalThis.studyMastery.start(COURSE_ID,route[2]);else status('自动提分模块未加载，请重新加载扩展');};
   $('#catalog').onclick=()=>{pause('已暂停');location.assign(CATALOG)};
   $('#review').onclick=()=>{
     pause('按目录查找掌握度低于 90% 的知识点…');
