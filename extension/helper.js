@@ -33,7 +33,7 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.0.2 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.0.3 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select>
@@ -53,9 +53,12 @@
   $('#fold').onclick=()=>{$('div').hidden=!$('div').hidden;$('#fold').textContent=$('div').hidden?'展开':'收起';if(opt.xy)position(...opt.xy)};
   if([1,1.25,1.5].includes(opt.speed))DESIRED_RATE=opt.speed;
   $('#speed').value=String(DESIRED_RATE);
-  $('#speed').onchange=()=>{opt.speed=DESIRED_RATE=Number($('#speed').value);remember()};
-  $('#auto').checked=!!opt.auto;
-  $('#auto').onchange=()=>{opt.auto=$('#auto').checked;remember()};
+  $('#speed').onchange=()=>{
+    opt.speed=DESIRED_RATE=Number($('#speed').value);
+    remember();
+    const v=document.querySelector('#vjs_videoContStudy video');
+    if(v && !guard()) syncSpeed(v,DESIRED_RATE);
+  };
   $('#bank').onclick=()=>chrome.runtime.sendMessage({op:'open'});
   $('#catalog').onclick=()=>{pause('已暂停');location.assign(CATALOG)};
   $('#review').onclick=()=>review();
@@ -215,6 +218,23 @@
     next.click();
     status('正在进入知识点：' + catalogPending.title);
   }
+  const speedAttempts = new WeakMap();
+  function syncSpeed(video, rate) {
+    const root = video.closest('#vjs_videoContStudy') || document;
+    const box = root.querySelector('.speedBox') || document.querySelector('.speedBox');
+    const value = box?.querySelector('span');
+    const shown = () => Number(value?.textContent.match(/[0-9.]+/)?.[0]);
+    if (video.playbackRate === rate && (!value || shown() === rate)) return;
+    const option = box && [...box.querySelectorAll('.speedTab[rate]')]
+      .find(el => Number(el.getAttribute('rate')) === rate);
+    const prior = speedAttempts.get(video);
+    if (option && (!prior || prior.option !== option || Date.now()-prior.time > 5000)) {
+      // The site's menu is normally collapsed. Its handler updates both label and playback.
+      speedAttempts.set(video, {option, time:Date.now()});
+      option.click();
+    }
+    if (video.playbackRate !== rate) video.playbackRate = rate;
+  }
   function tick() {
     if (stopped || leaving) return;
     if(document.getElementById('local-course-continuation')){
@@ -290,7 +310,7 @@
             endedKey = ''; endedSince = 0;
             // Do not reset the default video to zero after a clip refresh.
             if (list.find(isVideoCard) !== checked && active !== checked) openCard(checked);
-            status('网站仍未确认完成，保留平台起点并原速重试一次：' + title(checked));
+            status('网站仍未确认完成，保留平台起点并按所选倍速重试一次：' + title(checked));
             return;
           }
         }
@@ -343,14 +363,9 @@
         status('片段已结束，等待网页写入完成状态：' + title(active));
         return;
       }
-      const rate = retry && retry.title === title(active) ? 1 : DESIRED_RATE;
-      if (video.playbackRate !== rate) {
-        const rateButton = document.querySelector('[rate="'+rate+'"]');
-        if (rateButton&&visible(rateButton)) rateButton.click();
-        else video.playbackRate = rate;
-        status('已设为 ' + rate + ' 倍速：' + title(active) + '\n等待页面确认已完成后切换。');
-        return;
-      }
+      const rate = DESIRED_RATE;
+      syncSpeed(video, rate);
+      if (video.playbackRate !== rate) return status('播放器未接受所选倍速，实际为 '+video.playbackRate+'×');
       if (video.paused) {
         if (!resumeInFlight) {
           resumeInFlight = true;
