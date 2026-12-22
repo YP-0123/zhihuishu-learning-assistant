@@ -33,10 +33,12 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.0.3 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.0.4 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
-  <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select>
+  <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
+  <label>清晰度 <select id="quality"><option value="">跟随网站</option><option value="流畅">流畅</option><option value="高清">高清</option></select></label></p>
+  <small id="qualityState" aria-live="polite"></small>
   <p><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
   <label><input type="checkbox" id="auto">必学全部完成后打开「去提升」</label>
   <details><summary>本次日志</summary><p id="logs"></p></details><small>默认连续播放视频，未读课件保留待学。</small></div></section>`;
@@ -58,6 +60,17 @@
     remember();
     const v=document.querySelector('#vjs_videoContStudy video');
     if(v && !guard()) syncSpeed(v,DESIRED_RATE);
+  };
+  const qualitySelect = $('#quality');
+  if (!['流畅','高清'].includes(opt.quality)) opt.quality='';
+  qualitySelect.value=opt.quality;
+  let qualityAttempt=null;
+  qualitySelect.onchange=()=>{
+    opt.quality=qualitySelect.value;
+    remember();
+    qualityAttempt=null;
+    const v=document.querySelector('#vjs_videoContStudy video');
+    if (!guard() && !document.getElementById('local-course-continuation')) syncQuality(v,true);
   };
   $('#auto').checked=!!opt.auto;
   $('#auto').onchange=()=>{opt.auto=$('#auto').checked;remember()};
@@ -237,6 +250,36 @@
     }
     if (video.playbackRate !== rate) video.playbackRate = rate;
   }
+  function syncQuality(video, apply) {
+    const note=$('#qualityState');
+    const target=opt.quality;
+    const box=video && (video.closest('#vjs_videoContStudy')?.querySelector('.definiBox') ||
+      (document.querySelectorAll('video').length===1 && document.querySelector('.definiBox')));
+    if (!box) {
+      note.textContent=target && video ? '等待播放器提供清晰度菜单' : '';
+      return false;
+    }
+    const current=text(box.querySelector('span')) || text(box.querySelector('.switchLine.active'));
+    const actual='当前画质 '+(current || '待确认');
+    note.textContent=actual;
+    if (!target || current===target) { qualityAttempt=null; return false; }
+    const option=[...box.querySelectorAll('.definiLines .switchLine')].find(e=>text(e)===target);
+    if (!option || option.matches('[disabled],[aria-disabled="true"],.disabled')) {
+      note.textContent=actual+' · 本节暂无'+target;
+      return false;
+    }
+    if (!apply || video.ended || video.seeking || video.readyState<1) return false;
+    const now=Date.now();
+    if (qualityAttempt && qualityAttempt.path===location.pathname && qualityAttempt.target===target) {
+      if (now-qualityAttempt.time<8000) { note.textContent=actual+' · 正在切换'; return false; }
+      if (qualityAttempt.count>=2) { note.textContent=actual+' · 切换未确认，请手动选择'; return false; }
+    } else qualityAttempt={path:location.pathname,target,count:0};
+    qualityAttempt.time=now;
+    qualityAttempt.count++;
+    note.textContent=actual+' · 正在切换到'+target;
+    option.click();
+    return true;
+  }
   function tick() {
     if (stopped || leaving) return;
     if(document.getElementById('local-course-continuation')){
@@ -244,6 +287,7 @@
     }
     try {
       update();
+      syncQuality(document.querySelector("#vjs_videoContStudy video"),false);
       if (location.pathname === CATALOG) {
         if (!enabled) return;
         const reason = guard();
@@ -365,6 +409,7 @@
         status('片段已结束，等待网页写入完成状态：' + title(active));
         return;
       }
+      if (syncQuality(video,true)) return;
       const rate = DESIRED_RATE;
       syncSpeed(video, rate);
       if (video.playbackRate !== rate) return status('播放器未接受所选倍速，实际为 '+video.playbackRate+'×');
@@ -391,7 +436,7 @@
     awaitingDocument = '';
     verifiedPoints.clear();
     try {sessionStorage.removeItem(VERIFIED_KEY)} catch {}
-    sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
+    qualityAttempt=null;sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
   };
   ui.querySelector('#pause').onclick = () => pause('助手已暂停；当前视频可继续正常播放。');
   if(document.getElementById('local-course-continuation')){
