@@ -59,6 +59,8 @@
     const v=document.querySelector('#vjs_videoContStudy video');
     if(v && !guard()) syncSpeed(v,DESIRED_RATE);
   };
+  $('#auto').checked=!!opt.auto;
+  $('#auto').onchange=()=>{opt.auto=$('#auto').checked;remember()};
   $('#bank').onclick=()=>chrome.runtime.sendMessage({op:'open'});
   $('#catalog').onclick=()=>{pause('已暂停');location.assign(CATALOG)};
   $('#review').onclick=()=>review();
