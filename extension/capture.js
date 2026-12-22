@@ -89,7 +89,7 @@ $('#scan').onclick=async()=>{
    const q=current();if(q&&!msg&&!todo.has(q.num))last=JSON.stringify({...q,imgs:undefined})+q.imgs.map(i=>i.naturalWidth).join(',');
  }
 };
-let stable='';
+let stable='',entry=true;
 setInterval(async()=>{
  if(scan||working)return;
  if(originPage!==location.href){originPage=location.href;stable=last=report='';el.remove()}
@@ -99,6 +99,19 @@ setInterval(async()=>{
  const signature=JSON.stringify([q.num,q.stem,q.options,q.answers,q.mine,q.analysis,q.wrong]);
  if(signature!==stable){stable=signature;return}
  working=true;
- try{await record(q)}catch(e){say('未保存 · '+e.message)}finally{working=false}
+ try{
+   if(entry){
+     entry=false;
+     const {value:start}=await chrome.runtime.sendMessage({op:'takePractice',course}).catch(()=>({})) || {};
+     if(start===true && !blocked() && current()?.num===q.num && q.num!=='1' && !q.answers.length){
+       const first=numbers().filter(e=>e.innerText.trim()==='1');
+       if(first.length===1 && !document.querySelector('.questionContent input:checked,.questionContent .is-checked,.questionContent textarea')){
+         await record(q);
+         if(!blocked() && current()?.num===q.num && first[0].isConnected && !document.querySelector('.questionContent input:checked,.questionContent .is-checked,.questionContent textarea')){first[0].click();stable='';return}
+       }
+     }
+   }
+   if(!blocked() && current()?.num===q.num)await record(q);
+ }catch(e){say('未保存 · '+e.message)}finally{working=false}
 },450);
 })();

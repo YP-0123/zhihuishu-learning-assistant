@@ -30,7 +30,15 @@ async function handle(m,s){
    return tx('bank','readwrite',(s,set)=>{const r=s.get(q.id);r.onsuccess=()=>{if(!r.result)s.add(q);set(!r.result)}});
  }
  if(m.op==='all'&&self)return read('bank');
- if(m.op==='names'&&self)return read('courses');
+ if(m.op==='names'&&self)return (await read('courses')).filter(x=>x.id);
+ const intent='practice:'+m.course;
+ if(m.op==='startPractice'&&course&&u.pathname.split('/')[2]===m.course)
+   return tx('courses','readwrite',s=>s.put({expires:Date.now()+120000},intent));
+ if(m.op==='takePractice'&&practice&&u.pathname.split('/')[5]===m.course)
+   return tx('courses','readwrite',(s,set)=>{
+     const r=s.get(intent);
+     r.onsuccess=()=>{set(r.result?.expires>Date.now());if(r.result)s.delete(intent)};
+   });
  if(m.op==='course'&&course&&m.name&&m.course)return tx('courses','readwrite',s=>s.put({id:m.course,name:m.name},m.course));
  if(m.op==='save'&&practice)return save(m.q);
  if(m.op==='summary'&&(course||practice))return tx('bank','readonly',(s,set)=>{

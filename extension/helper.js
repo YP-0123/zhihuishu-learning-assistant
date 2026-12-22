@@ -33,14 +33,15 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.1.0 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.1.1 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
   <label>清晰度 <select id="quality"><option value="">跟随网站</option><option value="流畅">流畅</option><option value="高清">高清</option></select></label></p>
   <small id="qualityState" aria-live="polite"></small>
   <p><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
-  <label><input type="checkbox" id="auto">必学全部完成后打开「去提升」</label>
+  <details id="practiceList" hidden><summary id="practiceSummary"></summary><div id="practiceRows" style="max-height:155px;overflow:auto"></div></details>
+  <label><input type="checkbox" id="auto">必学完成且掌握度低于 90% 时打开「去提升」</label>
   <details><summary>本次日志</summary><p id="logs"></p></details><small>依次打开视频和课件，必学全部完成后换节。</small></div></section>`;
   document.documentElement.append(host);
   const settings='study-v2-ui';
@@ -153,14 +154,57 @@
     card.click();
     status('正在打开：' + pending.target);
   }
+  document.addEventListener?.('click',event=>{
+    const b=event.target.closest?.('button');
+    if(location.pathname.startsWith(COURSE) && b && text(b)==='去提升' && !b.disabled)
+      chrome.runtime.sendMessage({op:'startPractice',course:COURSE_ID}).catch(()=>{});
+  },true);
   function review(){
     const list=cards();
     if(!list.length||!list.every(done))return pause('请先完成本知识点全部必学资源。');
     const reason=guard();if(reason)return pause(reason);
     const button=[...document.querySelectorAll('button')].find(b=>visible(b)&&text(b)==='去提升'&&!b.disabled);
     if(!button)return pause('资源已完成，未找到可用的「去提升」，请在课程页检查。');
-    pause('已打开提升入口。请自行开始练习并作答。');
+    pause('进入知识点练习后从第 1 题开始，逐题自动收录。请自行作答。');
     button.click();
+  }
+  function masteryOf(value,detail=false) {
+    const s=String(value||'').normalize('NFKC');
+    if(/免考知识点|无练习题/.test(s))return null;
+    const part=detail?s:s.split('学习进度')[0];
+    const m=detail?part.match(/知识点最高掌握度\s*:?\s*(\d+(?:\.\d+)?)\s*%/):
+      part.match(/(\d+(?:\.\d+)?)\s*%\s*掌握度/) || part.match(/掌握度\s*:?\s*(\d+(?:\.\d+)?)\s*%/);
+    return m && Number(m[1])<=100 ? Number(m[1]) : null;
+  }
+  const needsPractice=score=>score!==null && score<90;
+  let lastPractice=null;
+  function practiceList(cat){
+    $('#practiceList').hidden=!cat.length;
+    if(!cat.length){lastPractice=null;return}
+    const rows=cat.map(e=>({id:e.getAttribute('knowledgeid'),name:text(e.querySelector('.item-title')),score:masteryOf(e.innerText||e.textContent),ready:catalogProgress(e)===100}));
+    const signature=JSON.stringify(rows);
+    if(lastPractice===signature)return;
+    lastPractice=signature;
+    const low=rows.filter(r=>needsPractice(r.score)).sort((a,b)=>Number(b.ready)-Number(a.ready)||a.score-b.score);
+    const pass=rows.filter(r=>r.score!==null&&r.score>=90).length;
+    $('#practiceSummary').textContent='待重练 '+low.length+' · 达标 '+pass+' · 免考或未知 '+(rows.length-low.length-pass);
+    const box=$('#practiceRows');
+    box.textContent='';
+    for(const r of low){
+      const b=document.createElement('button');
+      b.style.cssText='display:block;width:96%;text-align:left;white-space:normal';
+      b.textContent=r.score+'% · '+(r.name||'未命名知识点')+(r.ready?'':'（先完成必学）');
+      b.disabled=!r.ready;
+      b.onclick=()=>{
+        const target=catalogCards().find(e=>e.getAttribute('knowledgeid')===r.id);
+        const reason=guard();
+        if(reason)return pause(reason);
+        if(!target||catalogProgress(target)!==100||!needsPractice(masteryOf(target.innerText||target.textContent)))return pause('掌握度或进度已变化，请核对目录。');
+        pause('已暂停连播，请在知识点页面点「去提升」重练。');
+        target.click();
+      };
+      box.append(b);
+    }
   }
   let leaving = false;
   function nextPoint() {
@@ -171,7 +215,7 @@
     try {
       sessionStorage.setItem(VERIFIED_KEY,JSON.stringify([...verifiedPoints]));
     } catch { return pause('无法保存已完成记录，已停止切换，避免重复进入。'); }
-    if($('#auto').checked)return review();
+    if($('#auto').checked && needsPractice(masteryOf(document.body.innerText,true)))return review();
     writeEnabled(true);
     if (!readEnabled()) return pause('标签页无法保存连播状态，请检查网站存储权限。');
     status('本节已完成，正在查找下一节…');
@@ -188,9 +232,11 @@
     const percent=text(active?.querySelector('.finished-icon'));
     const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
     const line=v&&Number.isFinite(v.duration)?' · '+clock(v.currentTime)+' / '+clock(v.duration)+' · '+v.playbackRate+'×':'';
-    const mastery=document.body.innerText.match(/知识点最高掌握度[：:\s]*(\d+(?:\.\d+)?%)/);
+    const mastery=masteryOf(document.body.innerText,true);
+    practiceList(cat);
     $('#progress').textContent=cat.length?'目录已完成 '+cat.filter(e=>catalogProgress(e)===100).length+' / '+cat.length:
-      (topic?topic+'\n':'')+'必学 '+list.filter(done).length+' / '+list.length+' · '+(percent||'待确认')+line+(mastery?'\n掌握度 '+mastery[1]:'');
+      (topic?topic+'\n':'')+'必学 '+list.filter(done).length+' / '+list.length+' · '+(percent||'待确认')+line+(mastery!==null?'\n掌握度 '+mastery+'% · '+(needsPractice(mastery)?'待重练':'已达标'):/免考知识点|无练习题/.test(document.body.innerText)?'\n免考，无需重练':'\n掌握度待确认');
+    $('#review').textContent=needsPractice(mastery)?'去重练':'去提升';
     $('#review').disabled=!list.length||!list.every(done);
     if(Date.now()-lastCount>20000){
       lastCount=Date.now();
@@ -231,7 +277,7 @@
       const unresolved = list.filter(e => catalogProgress(e) < 100);
       return pause(unresolved.length
         ? '本轮连播结束，已检查 ' + ids.size + ' 个知识点；仍有 ' + unresolved.length + ' 个未完成，请核对待学课件和学习记录。'
-        : '当前目录的 ' + ids.size + ' 个知识点均显示 100%；请另行核对其他目录、作业和练习。');
+        : '当前目录的 ' + ids.size + ' 个知识点必学已完成，请展开待重练清单核对掌握度。');
     }
     catalogPending = { title: text(next.querySelector('.item-title')), since: Date.now() };
     next.click();
