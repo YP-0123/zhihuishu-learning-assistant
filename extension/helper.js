@@ -1,5 +1,40 @@
 (() => {
   'use strict';
+  const flowKey='study:practice-entry:v212';
+  function flow(){
+    try{
+      const x=JSON.parse(sessionStorage.getItem(flowKey)||'null');
+      if(x && Date.now()<x.until)return x;
+    }catch{}
+    return null;
+  }
+  function clearFlow(){try{sessionStorage.removeItem(flowKey)}catch{}}
+  function setFlow(x){
+    try{sessionStorage.setItem(flowKey,JSON.stringify({...x,until:Date.now()+45000}));return true}
+    catch{return false}
+  }
+  let historyAttempts=0,historyTime=0;
+  function historyStep(){
+    const x=flow();
+    if(!x || x.history!==location.pathname)return false;
+    if(document.hidden || document.querySelector('[role="dialog"]:not([aria-hidden="true"])') ||
+       /人机验证|安全验证|请先登录|拖动滑块/.test(document.body.innerText))return true;
+    const btn=document.querySelector('.mastery-title .improve-btn');
+    if(!btn?.getClientRects().length || !/^去提升\s*→?$/.test(btn.innerText.trim()) ||
+       btn.getAttribute('aria-disabled')==='true'||Date.now()-historyTime<8000)return true;
+    if(historyAttempts>=3){clearFlow();return false}
+    historyAttempts++;historyTime=Date.now();
+    chrome.runtime.sendMessage({op:'startPractice',course:x.course}).catch(()=>{});
+    btn.click();
+    return true;
+  }
+  if(location.pathname.startsWith('/masteryHistory/')){
+    if(historyStep()){
+      const poll=setInterval(()=>{if(!historyStep())clearInterval(poll)},1500);
+      window.addEventListener('pagehide',clearFlow,{once:true});
+    }
+    return;
+  }
   const route = location.pathname.match(/^\/(?:learnPage|singleCourse\/knowledgeStudy)\/(\d+)\/(?:\d+\/)?(\d+)\/?$/);
   if (!route) return;
   const COURSE_ID = route[1];
@@ -33,13 +68,13 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.1.1 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.1.2 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
   <label>清晰度 <select id="quality"><option value="">跟随网站</option><option value="流畅">流畅</option><option value="高清">高清</option></select></label></p>
   <small id="qualityState" aria-live="polite"></small>
-  <p><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
+  <p><button id="firstPractice">从第一节练习</button><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
   <details id="practiceList" hidden><summary id="practiceSummary"></summary><div id="practiceRows" style="max-height:155px;overflow:auto"></div></details>
   <label><input type="checkbox" id="auto">必学完成且掌握度低于 90% 时打开「去提升」</label>
   <details><summary>本次日志</summary><p id="logs"></p></details><small>依次打开视频和课件，必学全部完成后换节。</small></div></section>`;
@@ -98,6 +133,7 @@
     $('#logs').textContent=(new Date().toLocaleTimeString()+' '+s.replace(/\n/g,' ')+'\n'+$('#logs').textContent).split('\n').slice(0,12).join('\n');
   };
   function pause(reason) {
+    clearFlow();clickCount=0;
     enabled = false;
     pending = null;
     writeEnabled(false);
@@ -156,9 +192,54 @@
   }
   document.addEventListener?.('click',event=>{
     const b=event.target.closest?.('button');
-    if(location.pathname.startsWith(COURSE) && b && text(b)==='去提升' && !b.disabled)
+    if(location.pathname.startsWith(COURSE) && b && text(b)==='去提升' && !b.disabled){
+      if(event.isTrusted){
+        pause('正在进入掌握度练习…');planPoint(pointId());clickAt=Date.now();clickCount=1;
+      }
       chrome.runtime.sendMessage({op:'startPractice',course:COURSE_ID}).catch(()=>{});
+    }
   },true);
+  function planPoint(id){
+    return setFlow({course:COURSE_ID,path:COURSE+id+'/'+route[2],history:'/masteryHistory/'+COURSE_ID+'/'+route[2]+'/'+id});
+  }
+  $('#firstPractice').onclick=()=>{
+    pause('正在查找目录第一个知识点…');
+    if(!setFlow({catalog:CATALOG}))return status('无法保存练习入口，请手动进入。');
+    if(location.pathname!==CATALOG)location.assign(CATALOG);
+    else tick();
+  };
+  let firstSeen='',firstAt=0,clickAt=0,clickCount=0;
+  function practiceStep(){
+    const x=flow();
+    if(!x)return false;
+    if(location.pathname.startsWith('/masteryHistory/'))return historyStep();
+    if(x.catalog!==location.pathname && x.path!==location.pathname)return false;
+    const reason=guard();if(reason){pause(reason);return true}
+    if(document.hidden)return true;
+    if(x.catalog){
+      const first=catalogCards()[0],id=first?.getAttribute('knowledgeid');
+      if(!id)return true;
+      if(firstSeen!==id){firstSeen=id;firstAt=Date.now();return true}
+      if(Date.now()-firstAt<2500)return true;
+      if(!planPoint(id)){pause('请手动进入第一节');return true}
+      status('正在进入首节 '+text(first.querySelector('.item-title')));
+      first.click();return true;
+    }
+    if(/免考知识点|无练习题/.test(document.body.innerText)){pause('本节免考，无练习题。');return true}
+    if(clickCount && Date.now()-clickAt<8000)return true;
+    if(clickCount>=3){pause('三次未进入练习，请检查页面提示。');return true}
+    const list=cards();
+    if(!list.length||!list.every(done)){status('正在核对必学资源，请先完成本节必学。');return true}
+    const b=[...document.querySelectorAll('button')].find(b=>visible(b)&&text(b)==='去提升'&&!b.disabled);
+    if(b)clickPractice(b);
+    else status('等待「去提升」加载…');
+    return true;
+  }
+  function clickPractice(b){
+    clickAt=Date.now();clickCount++;
+    status('正在打开掌握度练习 '+clickCount+'/3');
+    b.click();
+  }
   function review(){
     const list=cards();
     if(!list.length||!list.every(done))return pause('请先完成本知识点全部必学资源。');
@@ -166,7 +247,7 @@
     const button=[...document.querySelectorAll('button')].find(b=>visible(b)&&text(b)==='去提升'&&!b.disabled);
     if(!button)return pause('资源已完成，未找到可用的「去提升」，请在课程页检查。');
     pause('进入知识点练习后从第 1 题开始，逐题自动收录。请自行作答。');
-    button.click();
+    planPoint(pointId());clickPractice(button);
   }
   function masteryOf(value,detail=false) {
     const s=String(value||'').normalize('NFKC');
@@ -201,7 +282,7 @@
         if(reason)return pause(reason);
         if(!target||catalogProgress(target)!==100||!needsPractice(masteryOf(target.innerText||target.textContent)))return pause('掌握度或进度已变化，请核对目录。');
         pause('已暂停连播，请在知识点页面点「去提升」重练。');
-        target.click();
+        planPoint(r.id);target.click();
       };
       box.append(b);
     }
@@ -336,6 +417,7 @@
       pause('请先停用原版助手，再刷新课程页面。');return;
     }
     try {
+      if(practiceStep())return;
       update();
       syncQuality(document.querySelector("#vjs_videoContStudy video"),false);
       if (location.pathname === CATALOG) {
@@ -479,12 +561,13 @@
     } catch (error) { pause('页面结构变化或读取失败，助手已暂停。'); }
   }
   ui.querySelector('#start').onclick = () => {
-    qualityAttempt=null;sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
+    clearFlow();clickCount=0;qualityAttempt=null;sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
   };
   ui.querySelector('#pause').onclick = () => pause('助手已暂停；当前视频可继续正常播放。');
   if(document.getElementById('local-course-continuation')){
     writeEnabled(false);status('检测到原版助手，请先停用原版再刷新。');$('#start').disabled=true;return;
   }
+  globalThis.addEventListener?.('pagehide',()=>{if(location.pathname.startsWith('/masteryHistory/'))clearFlow()});
   const timer = setInterval(tick, 1500);
   ui.querySelector('#stop').onclick = () => {
     pause('已停止'); stopped = true; clearInterval(timer); host.remove();
