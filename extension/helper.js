@@ -47,25 +47,49 @@
     btn.click();
     return true;
   }
+  let previewPath='';
   if(location.pathname.startsWith('/masteryHistory/')){
     if(historyStep()){
-      const poll=setInterval(()=>{if(!historyStep())clearInterval(poll)},1500);
+      const poll=setInterval(()=>{if(previewStep()||!historyStep())clearInterval(poll)},1500);
       window.addEventListener('pagehide',clearFlow,{once:true});
+    }
+    if(globalThis.addEventListener){
+      const watch=setInterval(()=>{if(previewStep()||!location.pathname.startsWith('/masteryHistory/'))clearInterval(watch)},1200);
     }
     return;
   }
-  const pendingRound=round();
-  if(pendingRound?.id && location.pathname.startsWith('/examPreview/'+pendingRound.course+'/') &&
-     location.pathname.split('/').includes(pendingRound.id)){
+  function previewStep(){
+    if(!location.pathname.startsWith('/examPreview/'))return false;
+    const path=location.pathname;
+    if(previewPath===path)return true;
+    previewPath=path;
+    const note=document.createElement('aside');
+    note.style.cssText='position:fixed;bottom:20px;left:16px;background:#094e52;color:white;padding:12px;border-radius:10px;z-index:2147483646';
+    note.textContent='正在核对解析与答题卡…';
+    document.body.append(note);
+    let busy=false,count=0;
     const timer=setInterval(async()=>{
-      if(!document.querySelector('.exam-item') || !/参考答案/.test(document.body.innerText) ||
-         /人机验证|请先登录/.test(document.body.innerText))return;
-      clearInterval(timer);
-      const res=await chrome.runtime.sendMessage({op:'isCollected',course:pendingRound.course,id:pendingRound.id,run:pendingRound.run});
-      if(res?.value===true && round()?.run===pendingRound.run)location.assign(pendingRound.catalog);
-    },1500);
-    return;
+      if(path!==location.pathname){clearInterval(timer);note.remove();return}
+      if(busy)return;
+      busy=true;
+      try{
+        const n=await globalThis.studyPreview.collect();
+        if(!n){
+          if(++count>=25){clearInterval(timer);note.textContent='解析或题号不完整，已留在本页。请核对后刷新。'}
+          return;
+        }
+        clearInterval(timer);
+        note.textContent='已保存 '+n+' 道题的参考答案 · 本地题库';
+        const r=round();
+        if(!r?.id||path.split('/')[2]!==r.course||!path.split('/').includes(r.id))return;
+        const res=await chrome.runtime.sendMessage({op:'isCollected',course:r.course,id:r.id,run:r.run});
+        if(res?.value===true && round()?.run===r.run && path===location.pathname)location.assign(r.catalog);
+      }catch{clearInterval(timer);note.textContent='未确认全部写入，请刷新解析页重试。'}
+      finally{busy=false}
+    },1200);
+    return true;
   }
+  if(previewStep())return;
   const route = location.pathname.match(/^\/(?:learnPage|singleCourse\/knowledgeStudy)\/(\d+)\/(?:\d+\/)?(\d+)\/?$/);
   if (!route) return;
   const COURSE_ID = route[1];
@@ -99,7 +123,7 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.2.2 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.2.3 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
@@ -492,7 +516,7 @@
       pause('请先停用原版助手，再刷新课程页面。');return;
     }
     try {
-      if(practiceStep())return;
+      if(previewStep()||practiceStep())return;
       update();
       syncQuality(document.querySelector("#vjs_videoContStudy video"),false);
       if (location.pathname === CATALOG) {

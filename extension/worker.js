@@ -47,6 +47,7 @@ async function handle(m,s){
      r.onsuccess=()=>{set(r.result?.expires>Date.now()?(r.result.queue||true):false);if(r.result)s.delete(intent)};
    });
  if(m.op==='course'&&course&&m.name&&m.course)return tx('courses','readwrite',s=>s.put({id:m.course,name:m.name},m.course));
+ if(m.op==='previewSave'&&course&&u.pathname.startsWith('/examPreview/'+m.q.course+'/')&&m.q.answers?.length)return save(m.q);
  if(m.op==='save'&&practice)return save(m.q);
  if(m.op==='summary'&&(course||practice))return tx('bank','readonly',(s,set)=>{
    const r=s.openCursor();let count=0,topics=new Set();r.onsuccess=()=>{const c=r.result;if(!c)return set({count,topics:topics.size});if(c.value.course===m.course){count++;c.value.topics.forEach(t=>topics.add(t))}c.continue()};
