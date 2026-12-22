@@ -35,7 +35,8 @@
   function historyStep(){
     const x=flow();
     if(!x || x.history!==location.pathname)return false;
-    if(document.hidden || document.querySelector('[role="dialog"]:not([aria-hidden="true"])') ||
+    if(document.hidden || [...document.querySelectorAll('[role="dialog"],.el-overlay,.el-message-box')].some(e=>
+       e.getClientRects().length && getComputedStyle(e).visibility!=='hidden') ||
        /人机验证|安全验证|请先登录|拖动滑块/.test(document.body.innerText))return true;
     const btn=document.querySelector('.mastery-title .improve-btn');
     if(!btn?.getClientRects().length || !/^去提升\s*→?$/.test(btn.innerText.trim()) ||
@@ -98,7 +99,7 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.2.0 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.2.1 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
