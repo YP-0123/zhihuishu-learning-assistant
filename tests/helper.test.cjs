@@ -8,9 +8,9 @@ function boot(pathname, saved = {}) {
   const writes = [];
   const storage = { getItem: key => saved[key] || null, setItem: (key, value) => { saved[key] = value; writes.push([key, value]); }, removeItem: key => { delete saved[key]; } };
   const host = { style: {}, attachShadow: () => ({ querySelector: selector => (controls[selector.slice(1)] ||= {textContent:''}) }), remove() {} };
-  const context = { chrome:{runtime:{ sendMessage: async()=>({}) }}, location: { pathname }, document: { getElementById: () => null, createElement: () => host, documentElement: { append() {} }, querySelectorAll: () => [], querySelector: () => null, body: { innerText: '' } }, localStorage: storage, sessionStorage: storage, setInterval: () => 1, clearInterval() {}, Date, getComputedStyle: () => ({ visibility: 'visible' }) };
+  const context = { chrome:{runtime:{ sendMessage: async()=>({}) }}, location: { pathname }, document: { getElementById: () => null, createElement: () => host, documentElement: { append() {} }, querySelectorAll: () => [], querySelector: () => null, body: { innerText: '' } }, localStorage: storage, sessionStorage: storage, setInterval: fn => {context.tick=fn;return 1}, clearInterval() {}, Date, getComputedStyle: () => ({ visibility: 'visible' }) };
   vm.runInNewContext(source, context);
-  return { controls, writes, saved };
+  return { controls, writes, saved, context };
 }
 test('different courses start inactive and keep separate enabled state', () => {
   const a = boot('/learnPage/101/202/303');
@@ -42,3 +42,28 @@ test('catalog derives course and class IDs and waits for stable directory', () =
   assert.deepEqual(clicks, [1]);
 });
 
+
+test('video -> slides -> PPT -> directory only after all three confirmations',()=>{
+ const {context:c,controls,saved}=boot('/learnPage/101/202/303');
+ const events=[];
+ const cards=['video','slides','PPT'].map((name,i)=>({
+   flag:{textContent:i?'未完成':'已完成'},
+   classList:{contains:()=>i===0},
+   querySelector(sel){return sel==='h5'?{textContent:name}:sel==='.finished-icon'?this.flag:sel==='.page-num'&&!i?{textContent:'00:12:30'}:null},
+   click(){events.push(name)}
+ }));
+ c.location.assign=()=>events.push('directory');
+ c.document.body.innerText='必学资源 全部 · 3';
+ let visible=1;
+ c.document.querySelectorAll=s=>s.includes('basic-info-video')?cards.slice(0,visible):[];
+ controls.start.onclick();
+ assert.deepEqual(events,[]);
+ visible=3;c.tick();c.tick();c.tick();
+ assert.deepEqual(events,['slides']);
+ cards[1].flag.textContent='100%';c.tick();c.tick();
+ assert.deepEqual(events,['slides','PPT']);
+ assert.equal(saved['study-v2:101:303:verified-all-resources'],undefined);
+ cards[2].flag.textContent='已完成';c.tick();c.tick();
+ assert.deepEqual(events,['slides','PPT','directory']);
+ assert.equal(saved['study-v2:101:303:verified-all-resources'],'["202"]');
+});

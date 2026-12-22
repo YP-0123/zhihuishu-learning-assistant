@@ -13,7 +13,7 @@
   const KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':enabled';
   const RECHECK_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':end-recheck';
   const RETRY_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':normal-replay';
-  const VERIFIED_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':verified-points';
+  const VERIFIED_KEY = 'study-v2:' + COURSE_ID + ':' + route[2] + ':verified-all-resources';
   let verifiedPoints = new Set();
   try { verifiedPoints = new Set(JSON.parse(sessionStorage.getItem(VERIFIED_KEY) || '[]')); } catch (_) {}
   let retry = null;
@@ -33,7 +33,7 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.0.4 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.0.5 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <p><label>倍速 <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select></label>
@@ -41,7 +41,7 @@
   <small id="qualityState" aria-live="polite"></small>
   <p><button id="review">去提升</button><button id="catalog">总目录</button><button id="bank">本地题库</button></p>
   <label><input type="checkbox" id="auto">必学全部完成后打开「去提升」</label>
-  <details><summary>本次日志</summary><p id="logs"></p></details><small>默认连续播放视频，未读课件保留待学。</small></div></section>`;
+  <details><summary>本次日志</summary><p id="logs"></p></details><small>依次打开视频和课件，必学全部完成后换节。</small></div></section>`;
   document.documentElement.append(host);
   const settings='study-v2-ui';
   let opt={};try{opt=JSON.parse(localStorage.getItem(settings)||'{}')}catch{}
@@ -80,7 +80,6 @@
   function readEnabled(){try{return sessionStorage.getItem(KEY)==='yes'}catch{return false}}
   function writeEnabled(v){try{if(v)sessionStorage.setItem(KEY,'yes');else sessionStorage.removeItem(KEY)}catch{}}
   let enabled = readEnabled();
-  let awaitingDocument = '';
   let pending = null;
   let lastKey = '';
   let endedKey = '';
@@ -97,9 +96,8 @@
     $('#status').textContent=s;
     $('#logs').textContent=(new Date().toLocaleTimeString()+' '+s.replace(/\n/g,' ')+'\n'+$('#logs').textContent).split('\n').slice(0,12).join('\n');
   };
-  function pause(reason, documentKey = '') {
+  function pause(reason) {
     enabled = false;
-    awaitingDocument = documentKey;
     pending = null;
     writeEnabled(false);
     status(reason);
@@ -118,7 +116,7 @@
   const selectedCard = (list, video) => {
     const marked = list.find(e => e.classList.contains('active'));
     // A mounted old video must not override the selected document card.
-    if (marked && !isVideoCard(marked) && !video) return marked;
+    if (marked && !isVideoCard(marked)) return marked;
     const matches = list.filter(e => matchesVideo(e, video));
     const matched = matches.length === 1 ? matches[0] : null;
     if (matched && (!marked || !matchesVideo(marked, video))) return matched;
@@ -126,7 +124,7 @@
   };
   const done=e=>{
     const flag=text(e?.querySelector('.finished-icon'));
-    return !!e?.querySelector('.finished-icon')&&(/已完成/.test(text(e))||/^100(?:\.0+)?\s*%$/.test(flag));
+    return !!e?.querySelector('.finished-icon')&&(/^已完成$/.test(flag)||/^100(?:\.0+)?\s*%$/.test(flag));
   };
   const pointId = () => location.pathname.startsWith(COURSE)
     ? location.pathname.slice(COURSE.length).split('/')[0] : '';
@@ -151,7 +149,7 @@
     return '';
   }
   function openCard(card) {
-    pending = { type: 'card', target: title(card), node: card, since: Date.now() };
+    pending = { path: location.pathname, target: title(card), node: card, since: Date.now() };
     card.click();
     status('正在打开：' + pending.target);
   }
@@ -165,16 +163,18 @@
     button.click();
   }
   let leaving = false;
-  function nextPoint(videoOnly = false) {
+  function nextPoint() {
     if (leaving) return;
     const id=pointId();
     if(!id)return pause('请检查当前知识点。');
     verifiedPoints.add(id);
-    try{sessionStorage.setItem(VERIFIED_KEY,JSON.stringify([...verifiedPoints]))}catch{}
-    if(!videoOnly && $('#auto').checked)return review();
+    try {
+      sessionStorage.setItem(VERIFIED_KEY,JSON.stringify([...verifiedPoints]));
+    } catch { return pause('无法保存已完成记录，已停止切换，避免重复进入。'); }
+    if($('#auto').checked)return review();
     writeEnabled(true);
     if (!readEnabled()) return pause('标签页无法保存连播状态，请检查网站存储权限。');
-    status(videoOnly ? '本节无待播视频，课件待学。正在切换…' : '本节已完成，正在查找下一节…');
+    status('本节已完成，正在查找下一节…');
     location.assign(CATALOG);
     leaving = true;
   }
@@ -224,6 +224,10 @@
     }
     const next = list.find(e => catalogProgress(e) < 100 && !verifiedPoints.has(e.getAttribute('knowledgeid')));
     if (!next) {
+      // Only a new run after reaching the end should revisit stale directory entries.
+      verifiedPoints.clear();
+      try { sessionStorage.removeItem(VERIFIED_KEY); } catch {}
+
       const unresolved = list.filter(e => catalogProgress(e) < 100);
       return pause(unresolved.length
         ? '本轮连播结束，已检查 ' + ids.size + ' 个知识点；仍有 ' + unresolved.length + ' 个未完成，请核对待学课件和学习记录。'
@@ -302,35 +306,34 @@
           v.addEventListener('ended', () => { endedKey = currentKey(); endedSince = Date.now(); });
         }
       }
-      if (!enabled) {
-        if (!awaitingDocument || awaitingDocument !== key || guard()) return;
-        const completedDocument = selectedCard(cards(), document.querySelector('#vjs_videoContStudy video'));
-        if (!done(completedDocument)) return;
-        awaitingDocument = '';
-        enabled = true;
-        writeEnabled(true);
-      }
+      if (!enabled) return;
       const reason = guard();
       if (reason) return pause(reason);
       const list = cards();
       const video = document.querySelector('#vjs_videoContStudy video');
       const active = selectedCard(list, video);
+      const expected = document.body.innerText.match(/必学资源\s*全部\s*[·•]?\s*(\d+)/);
+      if (expected && list.length < Number(expected[1])) {
+        return status('等待全部必学资源加载：' + list.length + '/' + expected[1]);
+      }
       if (pending) {
-        const selectedPoint = text(document.querySelector('.section-item-collapse-info.active .title-text'));
-        const marked = list.find(e => e.classList.contains('active'));
-        const ready = pending.type === 'card'
-          ? (marked === pending.node || title(marked) === pending.target || (isVideoCard(pending.node) && matchesVideo(pending.node, video)))
-          : (pending.node.classList.contains('active') || selectedPoint === pending.target) && location.pathname !== pending.path && list.length > 0;
-        // Completion arriving during navigation makes the card request obsolete.
-        if (pending.type === 'card' && list.length && list.every(done)) pending = null;
-        if (!pending) return;
-        if (!ready) {
-          if (Date.now() - pending.since > 20000) pause('导航未得到页面确认，已暂停；请检查网页。');
-          return;
+        if (pending.path !== location.pathname) pending = null;
+        else {
+          const same = list.filter(e => title(e) === pending.target);
+          const target = list.includes(pending.node) ? pending.node :
+            (same.length === 1 ? same[0] : null);
+          if (target && done(target)) {
+            pending = null;
+          } else if (target && !isVideoCard(target)) {
+            // A preview may close or leave the previous video selected.
+            // Keep watching the requested resource, never repeatedly open it.
+            return status('请阅读：' + pending.target + '。平台确认完成后自动继续。');
+          } else if (!target || active !== target) {
+            if (Date.now()-pending.since > 20000) pause('未能确认资源切换，请检查页面后点继续。');
+            return;
+          } else if (Date.now()-pending.since < 1800) return;
+          else pending = null;
         }
-        // 等待页面资源区域稳定；此计时不作为完成判据。
-        if (Date.now() - pending.since < 1800) return;
-        pending = null;
       }
       if (!list.length) {
         if (!loadingSince) loadingSince = Date.now();
@@ -362,18 +365,15 @@
         }
       }
       if (list.every(done)) return nextPoint();
-      if (!$('#auto').checked) {
-        const remaining = list.find(e => isVideoCard(e) && !done(e));
-        if (!remaining && list.some(isVideoCard)) return nextPoint(true);
-        if (remaining && (!active || !isVideoCard(active))) return openCard(remaining);
+      const remaining = list.find(e => isVideoCard(e) && !done(e)) || list.find(e => !done(e));
+      if (!active || done(active) || (!isVideoCard(active) && isVideoCard(remaining))) {
+        if (!active && !video && isVideoCard(remaining)) {
+          if (!videoLoadingSince) videoLoadingSince = Date.now();
+          if (Date.now()-videoLoadingSince < 6000) return status('等待平台定位讲解片段…');
+        }
+        return openCard(remaining);
       }
-      if (!active && !video && list.some(isVideoCard)) {
-        if (!videoLoadingSince) videoLoadingSince = Date.now();
-        if (Date.now()-videoLoadingSince < 6000) return status('等待平台定位讲解片段…');
-      }
-      if (!active || done(active)) return openCard(list.find(e => !done(e)&&isVideoCard(e))||list.find(e => !done(e)));
-      const videoCard = isVideoCard(active);
-      if (!videoCard) return pause('非视频资源：' + title(active) + '\n请按网站要求阅读或作答；网站确认已完成后自动继续。', key);
+      if (!isVideoCard(active)) return status('请阅读：' + title(active) + '。平台确认完成后自动继续。');
       if (!video) {
         if (!videoLoadingSince) videoLoadingSince = Date.now();
         if (Date.now() - videoLoadingSince > 20000) return pause('视频播放器加载超时，助手已暂停；请检查网页后点继续。');
@@ -433,9 +433,6 @@
     } catch (error) { pause('页面结构变化或读取失败，助手已暂停。'); }
   }
   ui.querySelector('#start').onclick = () => {
-    awaitingDocument = '';
-    verifiedPoints.clear();
-    try {sessionStorage.removeItem(VERIFIED_KEY)} catch {}
     qualityAttempt=null;sample=null;catalogPending=null;enabled = true; writeEnabled(true); pending = null; endedKey = ''; endedSince = 0; resumeInFlight = false; loadingSince = Date.now(); tick();
   };
   ui.querySelector('#pause').onclick = () => pause('助手已暂停；当前视频可继续正常播放。');

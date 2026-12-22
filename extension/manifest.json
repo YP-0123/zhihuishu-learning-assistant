@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "知到学习与复习助手",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "支持新形态课程的学习进度核对、知识点练习摘录与本地复习。不会代答或提交。",
   "background": {
     "service_worker": "worker.js"
