@@ -33,7 +33,7 @@
   host.style.cssText='position:fixed;left:16px;bottom:20px;z-index:2147483646';
   const ui=host.attachShadow({mode:'closed'}), $=s=>ui.querySelector(s);
   ui.innerHTML=`<style>section{font:13px/1.56 system-ui;color:#132b46;background:white;border:1px solid #c8d5df;border-radius:14px;box-shadow:0 6px 28px #1233;padding:13px;width:282px}header{font-weight:bold;cursor:move;touch-action:none}p{margin:7px 0;white-space:pre-line;overflow-wrap:anywhere}button,select{font:inherit;cursor:pointer;border:none;border-radius:6px;padding:5px 8px;color:#14324b;background:#eaf1f6;margin:2px}#start,#review{background:#09645f;color:white}#status{background:#eff8f5;padding:8px;border-radius:8px}small{color:#506b78}#logs{font-size:12px;max-height:135px;overflow:auto}</style>
-  <section><header>学习与复习 · 2.0.1 <button id="fold">收起</button></header><div>
+  <section><header>学习与复习 · 2.0.2 <button id="fold">收起</button></header><div>
   <p id="progress"></p><small id="counts"></small><p id="status"></p>
   <button id="start">开始／继续</button><button id="pause">暂停</button><button id="stop">停止</button>
   <select id="speed" aria-label="播放速度"><option value="1">1×</option><option value="1.25">1.25×</option><option selected value="1.5">1.5×</option></select>
@@ -288,8 +288,9 @@
             try { sessionStorage.setItem(RETRY_KEY, JSON.stringify(retry)); }
             catch (_) { return pause('无法保存恢复状态，请手动打开未完成的视频。'); }
             endedKey = ''; endedSince = 0;
-            openCard(checked);
-            status('网站仍未确认完成，重新打开并正常播放一次：' + title(checked));
+            // Do not reset the default video to zero after a clip refresh.
+            if (list.find(isVideoCard) !== checked && active !== checked) openCard(checked);
+            status('网站仍未确认完成，保留平台起点并原速重试一次：' + title(checked));
             return;
           }
         }
@@ -299,6 +300,10 @@
         const remaining = list.find(e => isVideoCard(e) && !done(e));
         if (!remaining && list.some(isVideoCard)) return nextPoint(true);
         if (remaining && (!active || !isVideoCard(active))) return openCard(remaining);
+      }
+      if (!active && !video && list.some(isVideoCard)) {
+        if (!videoLoadingSince) videoLoadingSince = Date.now();
+        if (Date.now()-videoLoadingSince < 6000) return status('等待平台定位讲解片段…');
       }
       if (!active || done(active)) return openCard(list.find(e => !done(e)&&isVideoCard(e))||list.find(e => !done(e)));
       const videoCard = isVideoCard(active);
@@ -326,7 +331,7 @@
       if (video.ended || atBoundary || endedKey === key) {
         if (!endedSince) endedSince = Date.now();
         if (Date.now() - endedSince > 20000) {
-          if(retry&&retry.title===title(active))return pause('正常重播后仍未确认完成，请检查平台记录。');
+
           try {
             sessionStorage.setItem(RECHECK_KEY, JSON.stringify({path: location.pathname, title: title(active)}));
             writeEnabled(true);
@@ -338,11 +343,12 @@
         status('片段已结束，等待网页写入完成状态：' + title(active));
         return;
       }
-      if (video.playbackRate !== DESIRED_RATE) {
-        const rateButton = document.querySelector('[rate="'+DESIRED_RATE+'"]');
+      const rate = retry && retry.title === title(active) ? 1 : DESIRED_RATE;
+      if (video.playbackRate !== rate) {
+        const rateButton = document.querySelector('[rate="'+rate+'"]');
         if (rateButton&&visible(rateButton)) rateButton.click();
-        else video.playbackRate = DESIRED_RATE;
-        status('已设为 ' + DESIRED_RATE + ' 倍速：' + title(active) + '\n等待页面确认已完成后切换。');
+        else video.playbackRate = rate;
+        status('已设为 ' + rate + ' 倍速：' + title(active) + '\n等待页面确认已完成后切换。');
         return;
       }
       if (video.paused) {
@@ -358,10 +364,10 @@
             resumeInFlight = false;
           }
         }
-        status('检测到视频暂停，正在自动恢复（' + DESIRED_RATE + ' 倍速）：' + title(active));
+        status('检测到视频暂停，正在自动恢复（' + rate + ' 倍速）：' + title(active));
         return;
       }
-      status('运行中（' + DESIRED_RATE + ' 倍速）：' + title(active) + '\n等待页面确认已完成后切换。');
+      status('运行中（' + rate + ' 倍速）：' + title(active) + '\n等待页面确认已完成后切换。');
     } catch (error) { pause('页面结构变化或读取失败，助手已暂停。'); }
   }
   ui.querySelector('#start').onclick = () => {

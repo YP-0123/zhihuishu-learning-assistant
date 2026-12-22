@@ -10,7 +10,7 @@ function run(complete, priorRetry, path = '/course') {
   const card = { title: 'uploaded.mp4', complete, querySelector: () => '78%' };
   const context = {
     retry: priorRetry, recheck: { path: '/course', title: card.title },
-    location: { pathname: path }, list: [card], title: e => e.title,
+    active: null, isVideoCard: () => true, location: { pathname: path }, list: [card], title: e => e.title,
     done: e => e.complete, text: e => e,
     RETRY_KEY: 'retry', sessionStorage: { setItem: (k, v) => events.push(['save', JSON.parse(v)]) },
     clearRetry() { context.retry = null; events.push(['clearRetry']); },
@@ -22,7 +22,7 @@ function run(complete, priorRetry, path = '/course') {
   return { context, events };
 }
 const first = run(false, null);
-assert(first.events.some(e => e[0] === 'open'));
+assert(!first.events.some(e => e[0] === 'open'));
 assert(first.events.some(e => e[0] === 'save'));
 assert(!first.events.some(e => e[0] === 'pause'));
 assert.equal(first.context.endedKey, '');
