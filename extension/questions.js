@@ -16,12 +16,12 @@ globalThis.QBank=(()=>{
     return record;
   }
   function answer(s,options){
-    const a=clean(s).replace(/[、,，\s;；.]/g,'');
+    const a=clean(s).toUpperCase().replace(/[、,，\s;；.]/g,'');
     return /^[A-Z]+$/.test(a)&&[...a].every(l=>options[l.charCodeAt(0)-65])?[...a].map(l=>options[l.charCodeAt(0)-65]):s?[clean(s)]:[];
   }
   function extract(doc){
     const el=[...doc.querySelectorAll('.questionContent')].find(e=>e.getClientRects().length);
-    if(!el||!doc.querySelector('.reviewTestOrExam')||!/知识点练习/.test(doc.body.innerText))return null;
+    if(/考试剩余时间|人机验证/.test(doc.body.innerText)||!el||!doc.querySelector('.reviewTestOrExam')||!/知识点练习/.test(doc.body.innerText))return null;
     const get=(e,s)=>e.querySelector(s)?.innerText?.trim()||'';
     const label=get(el,'.letterSortNum'), match=label.match(/(\d+)\s*[.、．]?\s*(单选题|多选题|判断题|填空题|简答题|不定项选择题)/);
     if(!match)return null;

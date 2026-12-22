@@ -15,7 +15,7 @@ function render(){
    const card=make('article','',$('list'));
    make('small',[q.name||q.course,q.topics.join('、'),q.type,q.visits.length+' 个批次',Office.wrong(q)+' 次确认答错'].join('  /  '),card);
    make('h2',(offset+j+1)+'. '+q.stem,card);
-   Office.choices(q).forEach(o=>make('p',o,card));
+   selfTest(q,card);
    for(const img of q.images)if(img.data){make('small',img.assoc+' 图片',card);const pic=make('img','',card);pic.src=img.data;pic.alt=img.assoc}
    if(q.incomplete)make('p','图片未能完整保存，请回看原题。',card);
    const d=make('details','',card);make('summary','查看答案与解析',d);
