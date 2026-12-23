@@ -339,7 +339,17 @@
   }
 
   async function practiceTick(st) {
-    if (working || st.phase !== 'answering') return;
+    if (working) return;
+    if (st.phase === 'result' && /studentReviewTestOrExam/.test(location.pathname)) {
+      const pct = progressPct();
+      if (pct === 100 && extQ()) {
+        working = true;
+        try { if (clickText('提交作业')) { log('恢复：补点提交作业'); say('恢复提交…'); } }
+        finally { working = false; }
+      }
+      return;
+    }
+    if (st.phase !== 'answering') return;
     const course = location.pathname.split('/')[5];
     if (!/^\d+$/.test(course || '') || course !== st.course) return;
     if (!extQ() || !getNumbers().length) { say('等待练习题目加载…'); return; }
@@ -372,7 +382,14 @@
       if (st) phaseTag = '[' + (st.phase || '') + '/' + (st.attempt || '-') + ']';
       if (!st || !st.active) return;
       if (isCourse) await courseTick(st); else await practiceTick(st);
-    } catch (e) { say('异常 ' + (e && e.message || e)); }
+    } catch (e) {
+      const msg = (e && e.message) || String(e);
+      say('异常 ' + msg);
+      if (/context invalidated|上下文失效/i.test(msg) && !globalThis.__studyInvalidatedReload) {
+        globalThis.__studyInvalidatedReload = true;
+        setTimeout(() => location.reload(), 1500);
+      }
+    }
     finally { busy = false; }
   }
   setInterval(tick, 800);
