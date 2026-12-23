@@ -284,9 +284,12 @@
       }
     }
     if (!(n > 0)) { say('核对解析与答题卡…'); return; }
-    if (!clickText('重新答题')) { say('已收集 ' + n + ' 道参考答案，等待「重新答题」…'); return; }
     st.phase = 'answering'; st.attempt = 'answer'; st.actionAt = Date.now();
     await setState(st);
+    if (!clickText('重新答题')) {
+      st.phase = 'preview'; await setState(st);
+      say('已收集 ' + n + ' 道参考答案，等待「重新答题」…'); return;
+    }
     say('已收集 ' + n + ' 道参考答案 → 重新答题');
   }
 
