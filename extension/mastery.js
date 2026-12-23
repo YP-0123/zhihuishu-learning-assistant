@@ -342,7 +342,7 @@
     if (working) return;
     if (st.phase === 'result' && /studentReviewTestOrExam/.test(location.pathname)) {
       const pct = progressPct();
-      if (pct === 100 && extQ()) {
+      if (pct === 100 && extQ() && Date.now() - (st.actionAt || 0) > 5000) {
         working = true;
         try { if (clickText('提交作业')) { log('恢复：补点提交作业'); say('恢复提交…'); } }
         finally { working = false; }
