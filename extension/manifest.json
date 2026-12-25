@@ -26,6 +26,14 @@
         "questions.js",
         "capture.js", "mastery.js"
       ]
+    },
+    {
+      "matches": [
+        "https://examloop.zhihuishu.com/*"
+      ],
+      "js": [
+        "examFill.js"
+      ]
     }
   ]
 }

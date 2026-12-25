@@ -23,7 +23,8 @@ async function handle(m,s){
  const u=new URL(s.url),self=u.protocol==='chrome-extension:'&&u.host===chrome.runtime.id;
  const course=u.host==='ai-smart-course-student-pro.zhihuishu.com';
  const practice=u.host==='studentexamcomh5.zhihuishu.com'&&u.pathname.startsWith('/studentReviewTestOrExam/');
- if(!self&&!course&&!practice)throw Error('页面不支持');
+ const exam=u.host==='examloop.zhihuishu.com'&&u.pathname.startsWith('/exam/');
+ if(!self&&!course&&!practice&&!exam)throw Error('页面不支持');
  if(m.op==='open')return openBank();
  if(m.op==='restore'&&self){
    const q=m.q;q.id=QBank.key(q);
@@ -53,6 +54,7 @@ async function handle(m,s){
  if(m.op==='autoClear')return tx('courses','readwrite',store=>store.delete('auto:'+(s.tab?.id||0)));
  if(m.op==='autoDump'&&self)return (await read('courses')).filter(x=>x&&x.startedAt&&x.phase);
  if(m.op==='autoAnswers'&&practice&&u.pathname.split('/')[5]===m.course){const all=await read('bank');return (all||[]).filter(q=>q.course===m.course&&q.answers&&q.answers.length).map(q=>({stem:q.stem,type:q.type,options:q.options,answers:q.answers,analysis:q.analysis||''}));}
+ if(m.op==='examAnswers'&&exam){const mm=u.pathname.match(/^\/exam\/\d+\/(\d+)\//);if(mm&&mm[1]===m.course){const all=await read('bank');return (all||[]).filter(q=>q.course===m.course&&q.answers&&q.answers.length).map(q=>({stem:q.stem,type:q.type,options:q.options,answers:q.answers,analysis:q.analysis||''}));}}
  if(m.op==='save'&&practice)return save(m.q);
  if(m.op==='summary'&&(course||practice))return tx('bank','readonly',(s,set)=>{
    const r=s.openCursor();let count=0,topics=new Set();r.onsuccess=()=>{const c=r.result;if(!c)return set({count,topics:topics.size});if(c.value.course===m.course){count++;c.value.topics.forEach(t=>topics.add(t))}c.continue()};
