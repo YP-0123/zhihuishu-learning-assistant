@@ -86,15 +86,29 @@
     return !!(f && /bg-mainBg/.test(String(f.className || '')));
   }
 
+  async function settle(lab, want) {
+    for (let k = 0; k < 15; k++) { await sleep(100); if (isSelected(lab) === want) return true; }
+    return isSelected(lab) === want;
+  }
+
   async function fillQuestion(q, rec) {
     const idxs = answerIdx(rec, q.optText);
     if (!idxs) return 'no-option';
+    const multi = /多选题/.test(q.qtext);
+    if (!multi) {
+      const want = idxs[0];
+      const cur = q.labels.findIndex(l => isSelected(l));
+      if (cur !== want) {
+        q.labels[want].click();
+        if (!(await settle(q.labels[want], true))) { q.labels[want].click(); await settle(q.labels[want], true); }
+      }
+      return 'ok';
+    }
     for (let i = 0; i < q.labels.length; i++) {
       const want = idxs.includes(i);
       if (isSelected(q.labels[i]) === want) continue;
       q.labels[i].click();
-      await sleep(160);
-      if (isSelected(q.labels[i]) !== want) { q.labels[i].click(); await sleep(200); }
+      if (!(await settle(q.labels[i], want))) { q.labels[i].click(); await settle(q.labels[i], want); }
     }
     return 'ok';
   }
@@ -118,13 +132,20 @@
 
       let filled = 0, unknown = 0, failed = 0, steps = 0;
       const seen = new Set();
+      const pageSig = qs => {
+        if (qs.length) return qs.map(q => q.qtext.slice(0, 300)).join('||');
+        let t = document.body ? (document.body.innerText || '') : '';
+        const ot = out.textContent || '';
+        if (ot) t = t.split(ot).join('');
+        return 'noopt:' + norm(t).slice(0, 200);
+      };
       for (let step = 0; step < 300; step++) {
         steps = step + 1;
         const qs = questionGroups();
-        if (!qs.length) { unknown++; out.textContent = '当前页没读到选择题…'; break; }
-        const sig = qs.map(q => q.qtext.slice(0, 300)).join('||');
+        const sig = pageSig(qs);
         if (seen.has(sig)) break;
         seen.add(sig);
+        if (!qs.length) { unknown++; out.textContent = '第' + steps + '步：非选择题或未加载，跳过（未提交）'; }
         for (const q of qs) {
           const rec = findRecord(q.qtext, recs);
           if (!rec) { unknown++; continue; }
@@ -138,8 +159,7 @@
         await sleep(900);
         for (let k = 0; k < 30; k++) {
           const nq = questionGroups();
-          const ns = nq.map(q => q.qtext.slice(0, 300)).join('||');
-          if (ns && ns !== sig) break;
+          if (pageSig(nq) !== sig) break;
           await sleep(200);
         }
       }
