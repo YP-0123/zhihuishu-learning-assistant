@@ -5,7 +5,7 @@ let items=[],selected=[],page=0;
 async function read(op){const r=await chrome.runtime.sendMessage({op});if(r.error)throw Error(r.error);return r.value}
 function render(){
  const term=$('search').value.trim().toLowerCase(),mode=$('group').value;
- selected=items.filter(q=>(!$('course').value||q.course===$('course').value)&&(!$('topic').value||q.topics.includes($('topic').value))&&[q.stem,...q.options,...q.topics].join(' ').toLowerCase().includes(term)&&(!mode||({wrong:Office.wrong(q),unknown:!q.answers.length,frequent:q.visits.length>1,image:q.incomplete})[mode]));
+ selected=items.filter(q=>(!$('course').value||q.course===$('course').value)&&(!$('topic').value||q.topics.includes($('topic').value))&&[q.stem,...q.options,...q.topics].join(' ').toLowerCase().includes(term)&&(!mode||(mode==='exam'?!!q.exam:({wrong:Office.wrong(q),unknown:!q.answers.length,frequent:q.visits.length>1,image:q.incomplete})[mode])));
  if(mode==='frequent')selected.sort((a,b)=>b.visits.length-a.visits.length);
  $('count').textContent='共 '+items.length+' 题    /    目前显示 '+selected.length+' 题    /    已有答案 '+selected.filter(q=>q.answers.length).length+' 题';
  $('list').replaceChildren();
@@ -13,7 +13,7 @@ function render(){
  const offset=page*20;
  selected.slice(offset,offset+20).forEach((q,j)=>{
    const card=make('article','',$('list'));
-   make('small',[q.name||q.course,q.topics.join('、'),q.type,q.visits.length+' 个批次',Office.wrong(q)+' 次确认答错'].join('  /  '),card);
+   make('small',[q.name||q.course,q.exam?'★ '+q.exam:'',q.topics.join('、'),q.type,q.visits.length+' 个批次',Office.wrong(q)+' 次确认答错'].filter(Boolean).join('  /  '),card);
    make('h2',(offset+j+1)+'. '+q.stem,card);
    selfTest(q,card);
    for(const img of q.images)if(img.data){make('small',img.assoc+' 图片',card);const pic=make('img','',card);pic.src=img.data;pic.alt=img.assoc}

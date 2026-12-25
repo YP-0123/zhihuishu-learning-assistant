@@ -117,6 +117,17 @@
     return [...document.querySelectorAll('button')].find(b => visible(b) && norm(b.textContent) === '下一题' && !b.disabled) || null;
   }
 
+  const coreOpt = t => norm(t).replace(/^[A-Z]\s*/, '');
+
+  function qMeta(q) {
+    const m = q.qtext.match(/^(\d+)\s*[、.．]\s*(单选题|多选题|判断题)/);
+    const type = m ? m[2] : (/多选题/.test(q.qtext) ? '多选题' : /判断题/.test(q.qtext) ? '判断题' : '单选题');
+    let stem = q.qtext;
+    if (q.optText.length) { const oi = q.qtext.indexOf(q.optText[0]); if (oi > 0) stem = q.qtext.slice(0, oi); }
+    stem = stem.replace(/^\s*\d+\s*[、.．]\s*(单选题|多选题|判断题)\s*(（\s*\d+(?:\.\d+)?\s*分\s*）)?\s*/, '').trim();
+    return { num: m ? m[1] : '', type, stem };
+  }
+
   let running = false;
   async function run() {
     if (running) return;
@@ -130,7 +141,12 @@
       const recs = resp && resp.value;
       if (!Array.isArray(recs) || !recs.length) { out.textContent = '题库里没有可用答案'; return; }
 
-      let filled = 0, unknown = 0, failed = 0, steps = 0;
+      let filled = 0, unknown = 0, failed = 0, steps = 0, recorded = 0;
+      const pending = [];
+      const flushRecords = async () => {
+        if (!pending.length) return;
+        try { const sr = await chrome.runtime.sendMessage({ op: 'examSave', course, examName: '期末考试', examTestId: location.pathname.split('/')[2], qs: pending.splice(0) }); recorded += (sr && sr.value) || 0; } catch (e) {}
+      };
       const seen = new Set();
       const pageSig = qs => {
         if (qs.length) return qs.map(q => q.qtext.slice(0, 300)).join('||');
@@ -147,12 +163,15 @@
         seen.add(sig);
         if (!qs.length) { unknown++; out.textContent = '第' + steps + '步：非选择题或未加载，跳过（未提交）'; }
         for (const q of qs) {
+          const meta = qMeta(q);
           const rec = findRecord(q.qtext, recs);
+          pending.push({ num: meta.num, type: meta.type, stem: rec ? rec.stem : meta.stem, options: q.optText.map(coreOpt), answers: rec ? rec.answers : [], analysis: rec ? (rec.analysis || '') : '' });
           if (!rec) { unknown++; continue; }
           const r = await fillQuestion(q, rec);
           if (r === 'ok') filled++; else failed++;
         }
-        out.textContent = '已填 ' + filled + ' 题 · 无答案留空 ' + unknown + ' 题 · 失败 ' + failed + ' · 第' + steps + '步（未提交）';
+        await flushRecords();
+        out.textContent = '已填 ' + filled + ' 题 · 无答案留空 ' + unknown + ' 题 · 失败 ' + failed + ' · 已记录 ' + recorded + ' 题（期末考试） · 第' + steps + '步（未提交）';
         const nb = nextButton();
         if (!nb) break;
         nb.click();
@@ -163,7 +182,8 @@
           await sleep(200);
         }
       }
-      out.textContent = '去答题完成：有答案已填 ' + filled + ' 题，无答案留空 ' + unknown + ' 题' + (failed ? '，匹配失败 ' + failed + ' 题' : '') + '。未提交，请自查后自行提交。';
+      await flushRecords();
+      out.textContent = '去答题完成：有答案已填 ' + filled + ' 题，无答案留空 ' + unknown + ' 题' + (failed ? '，匹配失败 ' + failed + ' 题' : '') + '。已记录期末考试题目 ' + recorded + ' 题。未提交，请自查后自行提交。';
     } catch (e) {
       out.textContent = '去答题出错：' + (e && e.message || e);
     } finally {
