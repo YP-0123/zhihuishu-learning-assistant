@@ -49,6 +49,7 @@ async function handle(m,s){
    });
  if(m.op==='course'&&course&&m.name&&m.course)return tx('courses','readwrite',s=>s.put({id:m.course,name:m.name},m.course));
  if(m.op==='previewSave'&&course&&u.pathname.startsWith('/examPreview/'+m.q.course+'/')&&m.q.answers?.length)return save(m.q);
+ if(m.op==='examPatch'&&self){let n=0;for(const it of (m.items||[])){if(!it||typeof it.id!=='string'||!Array.isArray(it.answers)||!it.answers.length)continue;await tx('bank','readwrite',(s,set)=>{const r=s.get(it.id);r.onsuccess=()=>{const q=r.result;if(!q){set(false);return}q.answers=[...it.answers];q.answerSource='exam-verified';s.put(q);set(true)}});n++}return n}
  if(m.op==='autoGet')return (await read('courses','auto:'+(s.tab?.id||0)))||null;
  if(m.op==='autoSet'&&m.state)return tx('courses','readwrite',store=>store.put(m.state,'auto:'+(s.tab?.id||0)));
  if(m.op==='autoClear')return tx('courses','readwrite',store=>store.delete('auto:'+(s.tab?.id||0)));
